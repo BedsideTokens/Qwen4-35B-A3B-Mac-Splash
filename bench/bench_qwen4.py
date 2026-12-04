@@ -7,12 +7,13 @@ Measures:
 """
 import concurrent.futures
 import json
+import os
 import random
 import time
 import urllib.request
 
-BASE = "http://127.0.0.1:8012/v1"
-MODEL = "Qwen4-35B-A3B-MLX-DFlash2"
+BASE = os.environ.get("BENCH_BASE", "http://127.0.0.1:8012/v1")
+MODEL = os.environ.get("BENCH_MODEL", "Qwen4-35B-A3B-MLX-DFlash2")
 RUN_ID = int(time.time())
 
 PROSE_PROMPTS = [
