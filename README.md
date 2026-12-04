@@ -23,6 +23,10 @@ Measured on Splash 1.7.6 (`--kv-format int8`, `--activations bf16`, 1,048,576 co
 | **16K** | 16,125 | **1,416 tok/s** | 11.39 s |
 | **32K** | 32,297 | **1,311 tok/s** | 24.63 s |
 
+## For AI Coding Agents
+
+Point your agent (`pi`, Claude Code, Codex, Antigravity, etc.) at this repository and tell it to follow [`AGENTS.md`](AGENTS.md) — it includes automated pre-flight checks (Apple Silicon, macOS 26+, RAM-based quant selection), safe non-destructive Splash 1.7.6 setup, `pi` wiring with backups, and live verification.
+
 ## Requirements
 
 - **Apple Silicon Mac** (M-series, `arm64`) running **macOS 26 or newer** (required by Splash 1.7.6).
