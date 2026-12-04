@@ -1,0 +1,77 @@
+#!/bin/bash
+# Qwen4-35B-A3B (Unsloth MLX 4-bit) — Splash 1.7.6 + RadixArk DFlash2 on Apple Silicon.
+# Usage: ./start-splash.sh [start|stop|restart|status]
+set -u
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SPLASH="${SPLASH_BIN:-$(command -v splash || echo /opt/homebrew/bin/splash)}"
+PORT="${QWEN4_PORT:-8012}"
+REASONING="${QWEN4_REASONING:-high}"
+IDLE_RELEASE="${QWEN4_IDLE_RELEASE:-10m}"
+MODEL_DIR="${QWEN4_MODEL_DIR:-$HOME/.omlx/models/Qwen4-35B-A3B-MLX-4bit}"
+DRAFT_DIR="${QWEN4_DRAFT_DIR:-$HOME/models/Qwen4-35B-A3B-Dflash2}"
+PIDFILE="${QWEN4_PIDFILE:-$SCRIPT_DIR/splash.pid}"
+LOG="${QWEN4_LOG:-$SCRIPT_DIR/logs/splash-serve.log}"
+mkdir -p "$(dirname "$LOG")"
+
+ready() { curl -sf -m 2 "http://127.0.0.1:${PORT}/ready" >/dev/null 2>&1; }
+
+start() {
+  if ready; then echo "Splash already serving on :${PORT}."; return 0; fi
+  if lsof -i ":${PORT}" -sTCP:LISTEN >/dev/null 2>&1; then
+    echo "Port ${PORT} is in use by another process." >&2
+    lsof -i ":${PORT}" -sTCP:LISTEN >&2
+    return 1
+  fi
+  nohup "$SPLASH" serve \
+    --model unsloth/Qwen4-35B-A3B-MLX-4bit \
+    --model-dir "$MODEL_DIR" \
+    --draft-model "$DRAFT_DIR" \
+    --served-model-name Qwen4-35B-A3B-MLX-DFlash2 \
+    --port "$PORT" \
+    --persistent-cache \
+    --default-reasoning-effort "$REASONING" \
+    --idle-release "$IDLE_RELEASE" \
+    >> "$LOG" 2>&1 < /dev/null &
+  echo $! > "$PIDFILE"
+  for _ in $(seq 1 120); do
+    ready && break
+    kill -0 "$(cat "$PIDFILE")" 2>/dev/null || break
+    sleep 1
+  done
+  if ready; then
+    echo "Splash serving on :${PORT} — model: Qwen4-35B-A3B-MLX-DFlash2 (reasoning=${REASONING}, idle-release=${IDLE_RELEASE})."
+  else
+    echo "Splash did not become ready — see $LOG" >&2
+    tail -n 40 "$LOG" >&2
+    return 1
+  fi
+}
+
+stop() {
+  if [[ -f "$PIDFILE" ]] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+    kill "$(cat "$PIDFILE")" && rm -f "$PIDFILE"
+    for _ in $(seq 1 15); do
+      lsof -i ":${PORT}" -sTCP:LISTEN >/dev/null 2>&1 || break
+      sleep 1
+    done
+    echo "Splash stopped."
+  else
+    P=$(lsof -nP -tiTCP:"$PORT" -sTCP:LISTEN || true)
+    [ -n "$P" ] && kill "$P" && echo "Splash stopped." || echo "No Splash PID running."
+  fi
+}
+
+case "${1:-start}" in
+  start)   start ;;
+  stop)    stop ;;
+  restart) stop; sleep 1; start ;;
+  status)
+    if ready; then
+      echo "Splash ready on :${PORT}."
+      curl -s -m 3 "http://127.0.0.1:${PORT}/status" | python3 -m json.tool 2>/dev/null | head -n 35
+    else
+      echo "Splash not serving on :${PORT}."
+    fi
+    ;;
+  *) echo "usage: $0 [start|stop|restart|status]" >&2; exit 2 ;;
+esac

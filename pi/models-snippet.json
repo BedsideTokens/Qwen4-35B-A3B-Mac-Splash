@@ -1,0 +1,34 @@
+{
+  "qwen4": {
+    "baseUrl": "http://127.0.0.1:8012/v1",
+    "api": "openai-completions",
+    "apiKey": "local",
+    "models": [
+      {
+        "id": "Qwen4-35B-A3B-MLX-DFlash2",
+        "name": "Qwen4-35B-A3B MLX 4bit (Unsloth, Splash 1.7.6 + DFlash2 :8012)",
+        "reasoning": true,
+        "input": ["text"],
+        "contextWindow": 1048576,
+        "maxTokens": 32768,
+        "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
+        "compat": {
+          "thinkingFormat": "openai",
+          "supportsReasoningEffort": true,
+          "supportsDeveloperRole": false,
+          "supportsStore": false,
+          "maxTokensField": "max_tokens",
+          "supportsMidConvoSystemMessages": true
+        },
+        "thinkingLevelMap": {
+          "off": "none",
+          "minimal": "low",
+          "low": "low",
+          "medium": "high",
+          "high": "high",
+          "xhigh": "xhigh"
+        }
+      }
+    ]
+  }
+}
