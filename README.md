@@ -30,8 +30,10 @@ Point your agent (`pi`, Claude Code, Codex, Antigravity, etc.) at this repositor
 ## Requirements
 
 - **Apple Silicon Mac** (M-series, `arm64`) running **macOS 26 or newer** (required by Splash 1.7.6).
-- **48 GB+ unified memory** for `unsloth/Qwen4-35B-A3B-MLX-4bit` (33 GiB) + DFlash2 (0.79 GiB); **64 GB+** keeps weights and long-context cache comfortably resident.
-- **24–36 GB Macs**: use Splash's GGUF path with automatic SSD PLE offload instead (`splash serve --model unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M` or `UD-IQ2_M`).
+- **24 GB+ unified memory** supported by Splash 1.7.6:
+  - **64 GB+**: `unsloth/Qwen4-35B-A3B-MLX-4bit` (33 GiB) + DFlash2 (0.79 GiB) stay 100% resident in RAM with large KV/prefix cache headroom (tested on 128 GB M4 Max).
+  - **32–48 GB**: runs `unsloth/Qwen4-35B-A3B-MLX-4bit` cleanly — Splash automatically streams the ~12 GiB PLE n-gram table (and cold experts if needed) from SSD via `--ple-memory` / `--expert-memory`.
+  - **24 GB**: runs via Splash's automatic SSD PLE/expert streaming (or use `splash serve --model unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M` / `:UD-IQ2_M` for extra KV headroom).
 
 ## Setup
 

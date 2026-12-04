@@ -18,9 +18,9 @@ lsof -nP -iTCP:8012 -sTCP:LISTEN  # check if default port 8012 is free
 
 | Unified Memory | Recommended Command / Model | Notes |
 |---|---|---|
-| **48 GB+** (tested on 128 GB M4 Max) | This recipe as-is: `unsloth/Qwen4-35B-A3B-MLX-4bit` (33 GiB) + `RadixArk/Qwen4-35B-A3B-Dflash2` (0.79 GiB) | Text-only MLX 4-bit + DFlash2; 1M context, int8 KV, bf16 activations |
-| **48 GB+ (with vision)** | `mlx-community/Qwen4-35B-A3B-4bit` or `6bit` + `RadixArk/Qwen4-35B-A3B-Dflash2` | Includes vision encoder |
-| **24–36 GB** | `splash serve --model unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M` (or `:UD-IQ2_M`) | Auto-downloads DFlash2 and offloads PLE n-gram table to SSD |
+| **32 GB+** (tested on 128 GB M4 Max) | This recipe as-is: `unsloth/Qwen4-35B-A3B-MLX-4bit` (33 GiB) + `RadixArk/Qwen4-35B-A3B-Dflash2` (0.79 GiB) | 64 GB+ stays 100% resident in RAM; 32–48 GB works automatically via Splash's SSD PLE streaming (`--ple-memory`) |
+| **32 GB+ (with vision)** | `mlx-community/Qwen4-35B-A3B-4bit` or `6bit` + `RadixArk/Qwen4-35B-A3B-Dflash2` | Includes vision encoder |
+| **24 GB** | Same MLX 4-bit (with Splash SSD PLE/expert streaming) or `splash serve --model unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M` / `:UD-IQ2_M` | Smaller GGUF leaves more headroom for long-context KV cache |
 
 If `sw_vers` is below macOS 26 or CPU is not `arm64`, stop and inform the user that Splash 1.7.6 requires Apple Silicon and macOS 26+.
 
