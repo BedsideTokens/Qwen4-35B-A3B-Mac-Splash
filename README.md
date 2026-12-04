@@ -31,9 +31,11 @@ Point your agent (`pi`, Claude Code, Codex, Antigravity, etc.) at this repositor
 
 - **Apple Silicon Mac** (M-series, `arm64`) running **macOS 26 or newer** (required by Splash 1.7.6).
 - **24 GB+ unified memory** supported by Splash 1.7.6:
-  - **64 GB+**: `unsloth/Qwen4-35B-A3B-MLX-4bit` (33 GiB) + DFlash2 (0.79 GiB) stay 100% resident in RAM with large KV/prefix cache headroom (tested on 128 GB M4 Max).
-  - **32–48 GB**: runs `unsloth/Qwen4-35B-A3B-MLX-4bit` cleanly — Splash automatically streams the ~12 GiB PLE n-gram table (and cold experts if needed) from SSD via `--ple-memory` / `--expert-memory`.
-  - **24 GB**: runs via Splash's automatic SSD PLE/expert streaming (or use `splash serve --model unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M` / `:UD-IQ2_M` for extra KV headroom).
+  - **64–128 GB** (**tested on MacBook Pro M4 Max 128 GB**): `unsloth/Qwen4-35B-A3B-MLX-4bit` (33 GiB on disk: ~21 GiB active weights + ~12 GiB PLE n-gram table) + DFlash2 (0.79 GiB) stay 100% resident in RAM with large KV/prefix cache headroom.
+  - **32–48 GB** *(supported by Splash 1.7.6, not directly tested by us)*: runs this same MLX 4-bit + DFlash2 recipe out of the box — active weights are ~21 GiB and Splash automatically streams the ~12 GiB PLE n-gram table (and cold experts if needed) from SSD via `--ple-memory` / `--expert-memory`. Expect lower tok/s proportional to chip memory bandwidth and SSD PLE reads.
+  - **24 GB** *(supported by Splash 1.7.6, not directly tested by us)*: runs via automatic SSD PLE/expert streaming (Splash upstream verified 36 GB `UD-Q4_K_M` at 46 tok/s on a 24 GB Mac mini, or use `:UD-IQ2_M` for extra KV headroom).
+
+> **What was tested vs. untested:** All numbers and `pi` checks in this repo were measured on a **MacBook Pro M4 Max (128 GB, macOS 27.0.1)** using `unsloth/Qwen4-35B-A3B-MLX-4bit` (text-only) + `RadixArk/Qwen4-35B-A3B-Dflash2` on Splash 1.7.6. **24–48 GB Macs**, **MLX vision variants** (`mlx-community/Qwen4-35B-A3B-4bit`/`6bit`), and **GGUF variants** are documented from Splash 1.7.6's release notes and have **not** been directly benchmarked by us.
 
 ## Setup
 
