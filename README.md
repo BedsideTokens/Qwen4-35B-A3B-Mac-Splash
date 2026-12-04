@@ -23,6 +23,12 @@ Measured on Splash 1.7.6 (`--kv-format int8`, `--activations bf16`, 1,048,576 co
 | **16K** | 16,125 | **1,416 tok/s** | 11.39 s |
 | **32K** | 32,297 | **1,311 tok/s** | 24.63 s |
 
+## Requirements
+
+- **Apple Silicon Mac** (M-series, `arm64`) running **macOS 26 or newer** (required by Splash 1.7.6).
+- **48 GB+ unified memory** for `unsloth/Qwen4-35B-A3B-MLX-4bit` (33 GiB) + DFlash2 (0.79 GiB); **64 GB+** keeps weights and long-context cache comfortably resident.
+- **24–36 GB Macs**: use Splash's GGUF path with automatic SSD PLE offload instead (`splash serve --model unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M` or `UD-IQ2_M`).
+
 ## Setup
 
 ### 1. Install or upgrade Splash (>= 1.7.6)
