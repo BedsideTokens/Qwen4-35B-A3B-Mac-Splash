@@ -1,18 +1,25 @@
 #!/usr/bin/env python3
-"""Benchmark Qwen4-35B-A3B on Splash (>= 1.7.7) + DFlash2 (Apple Silicon M3+).
+"""Benchmark Qwen4-35B-A3B (oQ3e/oQ4e/oQ6e + Lightning MTP) on oMLX (>= 0.8.5) for Apple Silicon M1/M2+.
+
 Measures:
   - Decode Prose C1 & C4 (512 tokens, unique nonces, reasoning_effort=low, T=1.0, top_p=0.95, top_k=20)
   - Decode Code  C1 & C4 (512 tokens, unique nonces, reasoning_effort=low, T=1.0, top_p=0.95, top_k=20)
   - Cold Prefill 8K, 16K, 32K tokens (unique random synthetic logs, cached_tokens=0)
+
+Environment overrides:
+  QWEN4_OMLX_BASE  (default: http://127.0.0.1:8014/v1)
+  QWEN4_OMLX_MODEL (default: auto-detected Qwen4-35B-A3B* from /v1/models)
 """
 import concurrent.futures
 import json
+import os
 import random
+import subprocess
 import time
 import urllib.request
 
-BASE = "http://127.0.0.1:8012/v1"
-MODEL = "Qwen4-35B-A3B-MLX-DFlash2"
+BASE = os.environ.get("QWEN4_OMLX_BASE", "http://127.0.0.1:8014/v1").rstrip("/")
+MODEL = os.environ.get("QWEN4_OMLX_MODEL", "")
 RUN_ID = int(time.time())
 
 PROSE_PROMPTS = [
@@ -30,9 +37,22 @@ CODE_PROMPTS = [
 ]
 
 
-def stream_call(prompt, max_tokens=512, reasoning_effort="low", temp=1.0):
+def detect_model() -> str:
+    if MODEL:
+        return MODEL
+    data = json.loads(urllib.request.urlopen(f"{BASE}/models", timeout=15).read())
+    ids = [m["id"] for m in data.get("data", []) if "id" in m]
+    for mid in ids:
+        if "qwen4" in mid.lower():
+            return mid
+    if ids:
+        return ids[0]
+    raise RuntimeError(f"No models found at {BASE}/models")
+
+
+def stream_call(model, prompt, max_tokens=512, reasoning_effort="low", temp=1.0):
     body = {
-        "model": MODEL,
+        "model": model,
         "messages": [{"role": "user", "content": prompt}],
         "max_tokens": max_tokens,
         "temperature": temp,
@@ -88,20 +108,18 @@ def stream_call(prompt, max_tokens=512, reasoning_effort="low", temp=1.0):
 
 
 def make_prefill_prompt(target_tokens, seed):
-    # Calibration: each synthetic log line is ~34 tokens; measure & trim on first run if needed.
     rnd = random.Random(seed)
     paths = [
         "/api/v2/patients", "/api/v2/labs", "/api/v2/imaging", "/auth/refresh",
         "/billing/invoices", "/clinical/notes", "/search?q=arthritis", "/metrics/export"
     ]
     verbs = ["GET", "POST", "PUT", "PATCH"]
-    # Start with ~31 chars/line? Actually each line below is ~115 chars ≈ 36 tokens
     n_lines = max(10, int(target_tokens / 34.5))
     lines = [f"[Cold prefill benchmark run={RUN_ID} seed={seed} target={target_tokens}]"]
     for i in range(n_lines):
         lines.append(
             f"{i:05d} 10.{rnd.randint(1,254)}.{rnd.randint(1,254)}.{rnd.randint(1,254)} "
-            f"2026-12-04T{rnd.randint(0,23):02d}:{rnd.randint(0,59):02d}:{rnd.randint(0,59):02d}Z "
+            f"2026-12-06T{rnd.randint(0,23):02d}:{rnd.randint(0,59):02d}:{rnd.randint(0,59):02d}Z "
             f"{rnd.choice(verbs)} {rnd.choice(paths)}/{rnd.randint(1000,9999)} "
             f"status={rnd.choice([200,200,201,204,304,400,404,500])} ms={rnd.randint(3,980)}"
         )
@@ -109,28 +127,27 @@ def make_prefill_prompt(target_tokens, seed):
     return "\n".join(lines)
 
 
-def bench_c1(label, prompts):
+def bench_c1(model, label, prompts):
     runs = []
     for i, p in enumerate(prompts[:2]):
         nonce = f"[Bench {RUN_ID} {label} c1 #{i}] "
-        r = stream_call(nonce + p, max_tokens=512, reasoning_effort="low")
+        r = stream_call(model, nonce + p, max_tokens=512, reasoning_effort="low")
         runs.append(r)
         print(f"  {label} C1 #{i+1}: {r['decode_tok_s']} tok/s ({r['completion_tokens']} tok, TTFT {r['ttft_s']}s)", flush=True)
     mean_tps = round(sum(r["decode_tok_s"] for r in runs) / len(runs), 1)
     return {"mean_tok_s": mean_tps, "runs": runs}
 
 
-def bench_c4(label, prompts):
+def bench_c4(model, label, prompts):
     t0 = time.perf_counter()
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
         futs = [
-            ex.submit(stream_call, f"[Bench {RUN_ID} {label} c4 stream={i}] " + prompts[i], 512, "low")
+            ex.submit(stream_call, model, f"[Bench {RUN_ID} {label} c4 stream={i}] " + prompts[i], 512, "low")
             for i in range(4)
         ]
         runs = [f.result() for f in futs]
     wall = time.perf_counter() - t0
     total_comp = sum(r["completion_tokens"] for r in runs)
-    # Use mean decode window (max wall from earliest first token to latest end ~ wall - mean_ttft)
     mean_ttft = sum(r["ttft_s"] for r in runs) / len(runs)
     agg_tps = round(total_comp / max(0.01, wall - mean_ttft), 1)
     per_stream_mean = round(sum(r["decode_tok_s"] for r in runs) / len(runs), 1)
@@ -144,60 +161,64 @@ def bench_c4(label, prompts):
     }
 
 
-def bench_prefill(targets=(8192, 16384, 32768)):
+def bench_prefill(model, targets=(8192, 16384, 32768)):
     out = {}
-    # Calibrate tokens/line on 100 lines first
     cal_prompt = make_prefill_prompt(2048, seed=RUN_ID + 1)
-    cal = stream_call(cal_prompt, max_tokens=4, reasoning_effort="none")
+    cal = stream_call(model, cal_prompt, max_tokens=4, reasoning_effort="none")
     ratio = cal["prompt_tokens"] / 2048.0
     print(f"  Prefill calibration: target=2048 -> actual={cal['prompt_tokens']} (ratio={ratio:.3f})", flush=True)
 
     for idx, tgt in enumerate(targets):
         adj = int(tgt / ratio)
         p = make_prefill_prompt(adj, seed=RUN_ID + 100 + idx)
-        r = stream_call(p, max_tokens=8, reasoning_effort="none")
+        r = stream_call(model, p, max_tokens=8, reasoning_effort="none")
         key = f"{tgt // 1024}K"
         out[key] = r
         print(f"  Prefill {key} (actual {r['prompt_tokens']} tok, cached={r['cached_tokens']}): {r['prefill_tok_s']} tok/s (TTFT {r['ttft_s']}s)", flush=True)
     return out
 
 
-def main():
-    print("Warmup...", flush=True)
-    stream_call(f"[Warmup {RUN_ID}] Say OK.", max_tokens=16, reasoning_effort="none")
+def sys_info():
+    def cmd(c):
+        try:
+            return subprocess.check_output(c, text=True).strip()
+        except Exception:
+            return "unknown"
+    brand = cmd(["sysctl", "-n", "machdep.cpu.brand_string"])
+    macos = cmd(["sw_vers", "-productVersion"])
+    mem_s = cmd(["sysctl", "-n", "hw.memsize"])
+    mem_gb = round(int(mem_s) / (1024 ** 3)) if mem_s.isdigit() else 0
+    omlx_v = cmd(["omlx", "--version"])
+    return f"{brand}, {mem_gb} GB unified memory (macOS {macos})", f"oMLX {omlx_v}"
 
-    import subprocess
-    try:
-        eng = subprocess.check_output(["splash", "--version"], text=True).strip()
-    except Exception:
-        eng = "Splash 1.7.7"
-    try:
-        macos = subprocess.check_output(["sw_vers", "-productVersion"], text=True).strip()
-    except Exception:
-        macos = "27.0.1"
+
+def main():
+    model = detect_model()
+    hw, eng = sys_info()
+    print(f"Benchmarking {model} on {hw} via {eng} ({BASE})", flush=True)
+    print("Warmup...", flush=True)
+    stream_call(model, f"[Warmup {RUN_ID}] Say OK.", max_tokens=16, reasoning_effort="none")
 
     results = {
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-        "hardware": f"Apple M4 Max, 128 GB unified memory (macOS {macos})",
+        "hardware": hw,
         "engine": eng,
-        "model": "unsloth/Qwen4-35B-A3B-MLX-4bit",
-        "drafter": "RadixArk/Qwen4-35B-A3B-Dflash2",
-        "kv_format": "int8",
-        "activations": "bf16",
+        "model": model,
         "decode_settings": {"max_tokens": 512, "reasoning_effort": "low", "temperature": 1.0, "top_p": 0.95, "top_k": 20},
     }
     print("1/5 Decode Prose C1...", flush=True)
-    results["decode_prose_c1"] = bench_c1("prose", PROSE_PROMPTS)
+    results["decode_prose_c1"] = bench_c1(model, "prose", PROSE_PROMPTS)
     print("2/5 Decode Code C1...", flush=True)
-    results["decode_code_c1"] = bench_c1("code", CODE_PROMPTS)
+    results["decode_code_c1"] = bench_c1(model, "code", CODE_PROMPTS)
     print("3/5 Decode Prose C4...", flush=True)
-    results["decode_prose_c4"] = bench_c4("prose", PROSE_PROMPTS)
+    results["decode_prose_c4"] = bench_c4(model, "prose", PROSE_PROMPTS)
     print("4/5 Decode Code C4...", flush=True)
-    results["decode_code_c4"] = bench_c4("code", CODE_PROMPTS)
+    results["decode_code_c4"] = bench_c4(model, "code", CODE_PROMPTS)
     print("5/5 Cold Prefill 8K / 16K / 32K...", flush=True)
-    results["prefill"] = bench_prefill((8192, 16384, 32768))
+    results["prefill"] = bench_prefill(model, (8192, 16384, 32768))
 
-    import os; out_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "results", "bench-mac-splash-dflash2.json"); os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    out_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "results", "bench-mac-omlx-mtp.json")
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w") as f:
         json.dump(results, f, indent=2)
     print(f"SAVED {out_path}", flush=True)

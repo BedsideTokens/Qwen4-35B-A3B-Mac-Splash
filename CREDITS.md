@@ -1,44 +1,43 @@
 # Credits, Acknowledgements & Upstream Licenses
 
 > **Standing on the shoulders of giants.**
-> This repository is strictly an unofficial, lightweight community wrapper and benchmark report for running Qwen4-35B-A3B on Apple Silicon (M3 or newer). **Zero model weights, zero quantized checkpoints, zero speculative drafters, and zero inference-engine kernels are authored or hosted here.** Every ounce of engineering credit belongs to the remarkable creators and open-source communities below.
+> This branch (`m1-m2`) is strictly an unofficial, lightweight community wrapper and configuration guide for running Qwen4-35B-A3B on Apple M1 / M2 Macs (24 GB+) using oMLX and Lightning MTP. **Zero model weights, zero quantized checkpoints, zero speculative drafters, and zero inference-engine kernels are authored or hosted here.** Every ounce of engineering credit belongs to the remarkable creators and open-source communities below.
 
 ---
 
 ## Primary Creators (All Credit Belongs Here)
 
-### 1. Inco AI — Creators of [Splash](https://github.com/incoai/splash)
-Everything in this recipe runs on **[Splash](https://github.com/incoai/splash)** (`1.7.7`, Apache License 2.0) — Inco AI's native Apple Silicon Metal inference engine (Apple M3+, macOS 26.4+) featuring:
-- Day-0 `Qwen4-35B-A3B` support with native 1M context window (`1,048,576` tokens), specialized Metal kernels, and automatic memory planning
-- Built-in **DFlash 2** parallel block speculative decoding (`7` draft proposals / `8`-token verification window)
-- Automatic SSD PLE n-gram streaming (`--ple-memory auto`), `int8` KV cache, end-of-reply state caching for multi-turn agents, persistent prefix cache, and automatic `--idle-release`
-- OpenAI Chat Completions / Responses and Anthropic Messages APIs plus built-in coding-agent launchers (`splash pi`, `splash claude`, `splash codex`, `splash opencode`)
-- **Repository:** [github.com/incoai/splash](https://github.com/incoai/splash)
+### 1. Jun Kim (`jundot`) & the [oMLX](https://github.com/jundot/omlx) Contributors
+Everything in this M1/M2 branch runs on **[oMLX](https://github.com/jundot/omlx)** (`v0.8.5+`, Apache License 2.0) — the open-source Apple Silicon MLX inference server (supporting **Apple M1, M2, M3, M4, M5+** from **macOS 15.0 Sequoia** onward):
+- Day-0 `Qwen4-35B-A3B` (`qwen4_moe`) runtime (`jundot/omlx#5921`) with native tiktoken/segment chat rendering and vision input
+- **Lightning MTP** speculative decoding using the model's bundled 2B MTP head
+- **SSD N-gram PLE Offload** (`qwen4_ple_ssd_offload`) keeping the 12.8 GB n-gram table on SSD so 24–48 GB Macs run cleanly
+- **Float16 Activations** (`activation_fp16_enabled`) unlocking faster expert kernels on **Apple M1 and M2** Macs
+- **INT8 Activation Prefill**, batched prompt prefill, tiered hot-RAM + paged-SSD KV cache, and **oQ** sensitivity-calibrated mixed-precision quantization (`jundot/omlx#4930`, `#5292`)
+- **Repository & Website:** [github.com/jundot/omlx](https://github.com/jundot/omlx) · [omlx.ai](https://omlx.ai)
 
 ### 2. Qwen Team (Alibaba Cloud) — Creators of [`Qwen/Qwen4-35B-A3B`](https://huggingface.co/Qwen/Qwen4-35B-A3B)
-Deepest gratitude to the **Qwen Team** for releasing **`Qwen4-35B-A3B`** under Apache License 2.0 — pioneering the hybrid Gated DeltaNet + Qwen Sparse Attention (QSA) + Per-Layer N-gram Embedding (PLE) architecture, native 1M context window, and official `encoding_qwen4.py` chat/tool/reasoning protocol.
+Deepest gratitude to the **Qwen Team** for releasing **`Qwen4-35B-A3B`** under Apache License 2.0 — pioneering the hybrid Gated DeltaNet + Qwen Sparse Attention (QSA) + Per-Layer N-gram Embedding (PLE) architecture, native 1M context window, bundled 2B MTP module, vision encoder, and official `encoding_qwen4.py` chat/tool/reasoning protocol.
 - **Model:** [huggingface.co/Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)
 
-### 3. Unsloth — Creators of [`unsloth/Qwen4-35B-A3B-MLX-4bit`](https://huggingface.co/unsloth/Qwen4-35B-A3B-MLX-4bit)
-Thanks to **Unsloth** for their high-quality mixed-precision 4-bit/8-bit affine MLX quantization (`33 GiB` on disk) and their full suite of Dynamic GGUF checkpoints (`UD-IQ2_M` through `UD-Q8_K_XL`) that make Qwen4-35B-A3B practical across 24–128 GB Apple Silicon Macs.
-- **Checkpoint:** [huggingface.co/unsloth/Qwen4-35B-A3B-MLX-4bit](https://huggingface.co/unsloth/Qwen4-35B-A3B-MLX-4bit)
-
-### 4. RadixArk — Creators of [`RadixArk/Qwen4-35B-A3B-Dflash2`](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2)
-Special thanks to **RadixArk** for releasing the `0.79 GiB` (395M-parameter) **DFlash 2** causal block speculative drafter for Qwen4-35B-A3B, enabling 2–5× accepted tokens per decode cycle on Apple Silicon.
-- **Drafter:** [huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2)
+### 3. `mlx-community` — `oQ*-mtp` Mixed-Precision MLX Checkpoints
+Thanks to **`mlx-community`** for publishing the sensitivity-calibrated `oQ` + MTP Qwen4-35B-A3B checkpoints (each preserving the language backbone, n-gram PLE table, vision encoder, and 2B MTP module under Apache-2.0):
+- [`mlx-community/Qwen4-35B-A3B-oQ3e-mtp`](https://huggingface.co/mlx-community/Qwen4-35B-A3B-oQ3e-mtp) (`16.8 GiB` RAM with SSD PLE offload — 24 GB+ Macs)
+- [`mlx-community/Qwen4-35B-A3B-oQ4e-mtp`](https://huggingface.co/mlx-community/Qwen4-35B-A3B-oQ4e-mtp) (`20.9 GiB` RAM with SSD PLE offload / `32.8 GiB` resident — 32–64 GB Macs)
+- [`mlx-community/Qwen4-35B-A3B-oQ6e-mtp`](https://huggingface.co/mlx-community/Qwen4-35B-A3B-oQ6e-mtp) & [`oQ8e-mtp`](https://huggingface.co/mlx-community/Qwen4-35B-A3B-oQ8e-mtp) (96–192 GB Ultra Macs)
 
 ---
 
 ## Ecosystem & Tooling
 
-- **[Apple MLX & `mlx-community`](https://huggingface.co/mlx-community)** — MLX quantization ecosystem and vision-enabled MLX checkpoints (`mlx-community/Qwen4-35B-A3B-4bit`, `6bit`).
-- **[Mario Zechner & `pi-mono`](https://github.com/badlogic/pi-mono)** — `@mariozechner/pi-coding-agent`, the open-source CLI coding agent wired and verified with this recipe.
+- **[Apple MLX](https://github.com/ml-explore/mlx)** & **[`mlx-lm`](https://github.com/ml-explore/mlx-lm)** — foundational Apple Silicon array & LLM runtime powering M1–M5 inference.
+- **[Mario Zechner & `pi-mono`](https://github.com/badlogic/pi-mono)** — `@mariozechner/pi-coding-agent`, the open-source CLI coding agent wired with this recipe.
 - **[Hugging Face (`huggingface_hub`)](https://github.com/huggingface/huggingface_hub)** — model distribution and Xet accelerated downloads.
 
 ---
 
 ## Non-Affiliation Notice & Licenses
 
-- This repository is an independent, unofficial community recipe. It is **not affiliated with, sponsored by, or endorsed by** Inco AI, Alibaba Cloud / Qwen, Unsloth, RadixArk, Apple, or `pi-mono`.
-- The wrapper scripts (`start-splash.sh`, `bench/bench_qwen4.py`, `pi/models-snippet.json`) and documentation in this repository are released under the [MIT License](LICENSE).
-- `Qwen/Qwen4-35B-A3B`, `unsloth/Qwen4-35B-A3B-MLX-4bit`, `RadixArk/Qwen4-35B-A3B-Dflash2`, and `incoai/splash` remain strictly governed by their respective upstream licenses.
+- This repository is an independent, unofficial community recipe. It is **not affiliated with, sponsored by, or endorsed by** Jun Kim / oMLX, Alibaba Cloud / Qwen, `mlx-community`, Apple, or `pi-mono`.
+- The wrapper scripts (`configure-omlx.py`, `start-omlx.sh`, `bench/bench_qwen4.py`, `pi/models-snippet.json`) and documentation in this repository are released under the [MIT License](LICENSE).
+- `Qwen/Qwen4-35B-A3B`, `mlx-community/Qwen4-35B-A3B-oQ*-mtp`, and `jundot/omlx` remain strictly governed by their respective upstream licenses.
