@@ -1,5 +1,5 @@
 #!/bin/bash
-# Qwen4-35B-A3B (Unsloth MLX 4-bit) — Splash (>= 1.7.6) + RadixArk DFlash2 on Apple Silicon (M3+ / macOS 26.4+).
+# Qwen4-35B-A3B (Unsloth MLX 4-bit) — Splash (>= 1.7.7) + RadixArk DFlash2 on Apple Silicon (M3+ / macOS 26.4+).
 # Usage: ./start-splash.sh [start|stop|restart|status]
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -7,13 +7,18 @@ SPLASH="${SPLASH_BIN:-$(command -v splash || echo /opt/homebrew/bin/splash)}"
 PORT="${QWEN4_PORT:-8012}"
 REASONING="${QWEN4_REASONING:-high}"
 IDLE_RELEASE="${QWEN4_IDLE_RELEASE:-10m}"
+PLE_MEMORY="${QWEN4_PLE_MEMORY:-auto}"
 MODEL_DIR="${QWEN4_MODEL_DIR:-$HOME/.omlx/models/Qwen4-35B-A3B-MLX-4bit}"
 DRAFT_DIR="${QWEN4_DRAFT_DIR:-$HOME/models/Qwen4-35B-A3B-Dflash2}"
 PIDFILE="${QWEN4_PIDFILE:-$SCRIPT_DIR/splash.pid}"
 LOG="${QWEN4_LOG:-$SCRIPT_DIR/logs/splash-serve.log}"
 mkdir -p "$(dirname "$LOG")"
 
-check_chip() {
+check_platform() {
+  if [[ "$(uname -s)" != "Darwin" || "$(uname -m)" != "arm64" ]]; then
+    echo "ERROR: Splash requires an Apple Silicon Mac (arm64, Apple M3 or newer) running macOS 26.4+." >&2
+    return 1
+  fi
   local brand
   brand="$(sysctl -n machdep.cpu.brand_string 2>/dev/null || true)"
   if [[ "$brand" =~ Apple\ M[12]([^0-9]|$) ]]; then
@@ -21,12 +26,20 @@ check_chip() {
     echo "       Apple M1/M2 Macs are not supported by Splash — use llama.cpp or mlx-lm / oMLX instead." >&2
     return 1
   fi
+  local ver major minor
+  ver="$(sw_vers -productVersion 2>/dev/null || echo 0.0)"
+  major="${ver%%.*}"
+  minor="${ver#*.}"; minor="${minor%%.*}"; [[ "$minor" == "$ver" ]] && minor=0
+  if (( major < 26 || (major == 26 && minor < 4) )); then
+    echo "ERROR: Detected macOS $ver. Splash requires macOS 26.4 or later." >&2
+    return 1
+  fi
 }
 
 ready() { curl -sf -m 2 "http://127.0.0.1:${PORT}/ready" >/dev/null 2>&1; }
 
 start() {
-  check_chip || return 1
+  check_platform || return 1
   if ready; then echo "Splash already serving on :${PORT}."; return 0; fi
   if lsof -i ":${PORT}" -sTCP:LISTEN >/dev/null 2>&1; then
     echo "Port ${PORT} is in use by another process." >&2
@@ -39,6 +52,7 @@ start() {
     --draft-model "$DRAFT_DIR" \
     --served-model-name Qwen4-35B-A3B-MLX-DFlash2 \
     --port "$PORT" \
+    --ple-memory "$PLE_MEMORY" \
     --persistent-cache \
     --default-reasoning-effort "$REASONING" \
     --idle-release "$IDLE_RELEASE" \

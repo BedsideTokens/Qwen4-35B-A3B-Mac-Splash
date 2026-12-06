@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Benchmark Qwen4-35B-A3B on Splash 1.7.6 + DFlash2 (Mac Apple Silicon).
+"""Benchmark Qwen4-35B-A3B on Splash (>= 1.7.7) + DFlash2 (Apple Silicon M3+).
 Measures:
   - Decode Prose C1 & C4 (512 tokens, unique nonces, reasoning_effort=low, T=1.0, top_p=0.95, top_k=20)
   - Decode Code  C1 & C4 (512 tokens, unique nonces, reasoning_effort=low, T=1.0, top_p=0.95, top_k=20)
@@ -166,10 +166,20 @@ def main():
     print("Warmup...", flush=True)
     stream_call(f"[Warmup {RUN_ID}] Say OK.", max_tokens=16, reasoning_effort="none")
 
+    import subprocess
+    try:
+        eng = subprocess.check_output(["splash", "--version"], text=True).strip()
+    except Exception:
+        eng = "Splash 1.7.7"
+    try:
+        macos = subprocess.check_output(["sw_vers", "-productVersion"], text=True).strip()
+    except Exception:
+        macos = "27.0.1"
+
     results = {
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-        "hardware": "Apple M4 Max, 128 GB unified memory (macOS 27.0.1)",
-        "engine": "Splash 1.7.6",
+        "hardware": f"Apple M4 Max, 128 GB unified memory (macOS {macos})",
+        "engine": eng,
         "model": "unsloth/Qwen4-35B-A3B-MLX-4bit",
         "drafter": "RadixArk/Qwen4-35B-A3B-Dflash2",
         "kv_format": "int8",

@@ -27,7 +27,7 @@ lsof -nP -iTCP:8012 -sTCP:LISTEN  # check if default port 8012 is free
 
 If the CPU is not `arm64`, if `machdep.cpu.brand_string` reports **Apple M1 or M2** (any variant — base/Pro/Max/Ultra), or if `sw_vers` is below **macOS 26.4**, **stop immediately** and inform the user that Splash requires **Apple M3 or newer** on **macOS 26.4+** (and suggest `llama.cpp` or `mlx-lm` / `oMLX` on M1/M2 instead).
 
-## 2. Install or Upgrade Splash (>= 1.7.6)
+## 2. Install or Upgrade Splash (>= 1.7.7)
 
 ```bash
 if ! command -v splash >/dev/null 2>&1; then
@@ -36,7 +36,7 @@ if ! command -v splash >/dev/null 2>&1; then
 else
   brew update && brew upgrade splash
 fi
-splash --version   # verify >= 1.7.6
+splash --version   # verify >= 1.7.7
 ```
 
 Do **not** kill other running Splash or oMLX instances on other ports (e.g., `:8000`, `:8002`, `:8010`). If `:8012` is already in use, pick another free port via `QWEN4_PORT=<port>`.
