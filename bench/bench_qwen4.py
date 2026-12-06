@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Benchmark Qwen4-35B-A3B on Splash 1.7.6 + DFlash2 (Mac Apple Silicon).
+"""Benchmark Qwen4-35B-A3B on Splash 1.7.7 + DFlash2 (+ optional Looped-Qwen4-35B-A3B) on Apple Silicon.
 Measures:
   - Decode Prose C1 & C4 (512 tokens, unique nonces, reasoning_effort=low, T=1.0, top_p=0.95, top_k=20)
   - Decode Code  C1 & C4 (512 tokens, unique nonces, reasoning_effort=low, T=1.0, top_p=0.95, top_k=20)
@@ -166,12 +166,14 @@ def main():
     print("Warmup...", flush=True)
     stream_call(f"[Warmup {RUN_ID}] Say OK.", max_tokens=16, reasoning_effort="none")
 
+    import os
     results = {
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "hardware": "Apple M4 Max, 128 GB unified memory (macOS 27.0.1)",
-        "engine": "Splash 1.7.6",
+        "engine": os.environ.get("BENCH_ENGINE", "Splash 1.7.7"),
         "model": "unsloth/Qwen4-35B-A3B-MLX-4bit",
         "drafter": "RadixArk/Qwen4-35B-A3B-Dflash2",
+        "loop_adapter": os.environ.get("BENCH_LOOP", "sliderforthewin/Looped-Qwen4-35B-A3B (mlx/default_t3)"),
         "kv_format": "int8",
         "activations": "bf16",
         "decode_settings": {"max_tokens": 512, "reasoning_effort": "low", "temperature": 1.0, "top_p": 0.95, "top_k": 20},
@@ -187,7 +189,11 @@ def main():
     print("5/5 Cold Prefill 8K / 16K / 32K...", flush=True)
     results["prefill"] = bench_prefill((8192, 16384, 32768))
 
-    import os; out_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "results", "bench-mac-splash-dflash2.json"); os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    out_path = os.environ.get(
+        "BENCH_OUT",
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "results", "bench-mac-splash177-loop-t3-dflash2.json"),
+    )
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w") as f:
         json.dump(results, f, indent=2)
     print(f"SAVED {out_path}", flush=True)
