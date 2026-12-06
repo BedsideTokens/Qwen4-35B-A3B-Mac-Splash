@@ -2,7 +2,7 @@
 
 If a user points you to this repository and asks you to install or run **Qwen4-35B-A3B** on their Apple Silicon Mac, follow this procedure step by step.
 
-> **Hard requirement:** Splash requires **Apple M3 or newer** (M3 / M4 / M5 / M6, Metal GPU family 9+) and **macOS 26.4 or later**. **Stop immediately on Apple M1 or M2 Macs (including M1 Max / M1 Ultra / M2 Max / M2 Ultra)** before downloading anything — Splash does not support M1/M2.
+> **Hard requirement:** Splash requires **Apple M3 or newer** (M3 / M4 / M5 / M6, Metal GPU family 9+) and **macOS 26.4 or later**. **Stop immediately on Apple M1 or M2 Macs (including M1 Max / M1 Ultra / M2 Max / M2 Ultra)** before downloading anything — switch to the [`m1-m2` branch](https://github.com/BedsideTokens/Qwen4-35B-A3B-Mac-Splash/tree/m1-m2) (oMLX 0.8.5+ with `oQ*-mtp` checkpoints, Lightning MTP, Float16 activations, and SSD PLE offload for ≥ 24 GB M1/M2 Macs) instead.
 
 ## 1. Pre-flight Checks (Do Not Skip)
 

@@ -2,7 +2,7 @@
 
 Local recipe for **Qwen4-35B-A3B** (`unsloth/Qwen4-35B-A3B-MLX-4bit`, 33 GiB) paired with **RadixArk's DFlash2** parallel block drafter (`RadixArk/Qwen4-35B-A3B-Dflash2`, 0.79 GiB) on **Splash 1.7.7** (tested on **Apple M4 Max**, 128 GB unified memory, macOS 27.0.1), wired into [`pi`](https://github.com/badlogic/pi-mono).
 
-> **Hardware requirement:** Splash requires an **Apple M3 or newer** Mac (M3 / M4 / M5 / M6 series, Metal GPU family 9+) running **macOS 26.4 or later**. **Apple M1 and M2 Macs (including M1 Max / M2 Ultra) are not supported by Splash** — use `llama.cpp` or `mlx-lm` / `oMLX` on M1/M2 instead.
+> **Hardware requirement:** Splash requires an **Apple M3 or newer** Mac (M3 / M4 / M5 / M6 series, Metal GPU family 9+) running **macOS 26.4 or later**. **Apple M1 and M2 Macs (including M1 Max / M2 Ultra) are not supported by Splash** — use our dedicated **[`m1-m2` branch (oMLX 0.8.5+ · oQ + Lightning MTP · ≥ 24 GB)](https://github.com/BedsideTokens/Qwen4-35B-A3B-Mac-Splash/tree/m1-m2)** instead.
 
 ![Qwen4-35B-A3B on Apple M4 Max benchmark](docs/img/qwen4-mac-speed.jpg)
 
