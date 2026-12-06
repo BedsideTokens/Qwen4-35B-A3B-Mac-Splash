@@ -1,6 +1,8 @@
-# Qwen4-35B-A3B on Apple Silicon (Splash 1.7.6 + RadixArk DFlash2)
+# Qwen4-35B-A3B on Apple Silicon M3+ (Splash + RadixArk DFlash2)
 
-Local recipe for **Qwen4-35B-A3B** (`unsloth/Qwen4-35B-A3B-MLX-4bit`, 33 GiB) paired with **RadixArk's DFlash2** parallel block drafter (`RadixArk/Qwen4-35B-A3B-Dflash2`, 0.79 GiB) on **Splash 1.7.6** for Apple Silicon (tested on MacBook Pro M4 Max, 128 GB unified memory, macOS 27.0.1), wired into [`pi`](https://github.com/badlogic/pi-mono).
+Local recipe for **Qwen4-35B-A3B** (`unsloth/Qwen4-35B-A3B-MLX-4bit`, 33 GiB) paired with **RadixArk's DFlash2** parallel block drafter (`RadixArk/Qwen4-35B-A3B-Dflash2`, 0.79 GiB) on **Splash** (`>= 1.7.6`, tested on **Apple M4 Max**, 128 GB unified memory, macOS 27.0.1), wired into [`pi`](https://github.com/badlogic/pi-mono).
+
+> **Hardware requirement:** Splash requires an **Apple M3 or newer** Mac (M3 / M4 / M5 / M6 series, Metal GPU family 9+) running **macOS 26.4 or later**. **Apple M1 and M2 Macs (including M1 Max / M2 Ultra) are not supported by Splash** — use `llama.cpp` or `mlx-lm` / `oMLX` on M1/M2 instead.
 
 ![Qwen4-35B-A3B on Apple M4 Max benchmark](docs/img/qwen4-mac-speed.jpg)
 
@@ -25,15 +27,15 @@ Measured on Splash 1.7.6 (`--kv-format int8`, `--activations bf16`, 1,048,576 co
 
 ## For AI Coding Agents
 
-Point your agent (`pi`, Claude Code, Codex, Antigravity, etc.) at this repository and tell it to follow [`AGENTS.md`](AGENTS.md) — it includes automated pre-flight checks (Apple Silicon, macOS 26+, RAM-based quant selection), safe non-destructive Splash 1.7.6 setup, `pi` wiring with backups, and live verification.
+Point your agent (`pi`, Claude Code, Codex, Antigravity, etc.) at this repository and tell it to follow [`AGENTS.md`](AGENTS.md) — it includes automated pre-flight checks (**Apple M3+**, **macOS 26.4+**, RAM-based quant selection), safe non-destructive Splash setup, `pi` wiring with backups, and live verification.
 
 ## Requirements
 
-- **Apple Silicon Mac** (M-series, `arm64`) running **macOS 26 or newer** (required by Splash 1.7.6).
-- **24 GB+ unified memory** supported by Splash 1.7.6:
-  - **64–128 GB** (**tested on MacBook Pro M4 Max 128 GB**): `unsloth/Qwen4-35B-A3B-MLX-4bit` (33 GiB on disk: ~21 GiB active weights + ~12 GiB PLE n-gram table) + DFlash2 (0.79 GiB) stay 100% resident in RAM with large KV/prefix cache headroom.
-  - **32–48 GB** *(supported by Splash 1.7.6, not directly tested by us)*: runs this same MLX 4-bit + DFlash2 recipe out of the box — active weights are ~21 GiB and Splash automatically streams the ~12 GiB PLE n-gram table (and cold experts if needed) from SSD via `--ple-memory` / `--expert-memory`. Expect lower tok/s proportional to chip memory bandwidth and SSD PLE reads.
-  - **24 GB** *(supported by Splash 1.7.6, not directly tested by us)*: runs via automatic SSD PLE/expert streaming (Splash upstream verified 36 GB `UD-Q4_K_M` at 46 tok/s on a 24 GB Mac mini, or use `:UD-IQ2_M` for extra KV headroom).
+- **Apple M3 or newer** (**M1 and M2 are NOT supported** — Splash requires Apple GPU family 9+, i.e. M3 / M4 / M5 / M6) running **macOS 26.4 or later**.
+- **24 GB+ unified memory** supported by Splash (`>= 1.7.6`):
+  - **64–128 GB** (**tested on MacBook Pro M4 Max 128 GB**): `unsloth/Qwen4-35B-A3B-MLX-4bit` (33 GiB on disk: ~21 GiB active weights + ~11 GiB PLE n-gram table) + DFlash2 (0.79 GiB). Active weights and routed experts (~18.6 GiB) stay 100% resident in RAM, while Splash's default `--ple-memory auto` streams the ~11 GiB PLE table from SSD with a ~198 MiB hot row cache, leaving large KV/prefix cache headroom.
+  - **32–48 GB** *(supported by Splash, not directly tested by us)*: runs this same MLX 4-bit + DFlash2 recipe out of the box — active weights are ~21 GiB and Splash automatically streams the ~11 GiB PLE n-gram table (and cold experts if needed) from SSD via `--ple-memory` / `--expert-memory`. Expect lower tok/s proportional to chip memory bandwidth and SSD PLE reads.
+  - **24 GB** *(supported by Splash, not directly tested by us)*: runs via automatic SSD PLE/expert streaming (Splash upstream verified 36 GB `UD-Q4_K_M` at 46 tok/s on a 24 GB Mac mini, or use `:UD-IQ2_M` for extra KV headroom).
 
 > **What was tested vs. untested:** All numbers and `pi` checks in this repo were measured on a **MacBook Pro M4 Max (128 GB, macOS 27.0.1)** using `unsloth/Qwen4-35B-A3B-MLX-4bit` (text-only) + `RadixArk/Qwen4-35B-A3B-Dflash2` on Splash 1.7.6. **24–48 GB Macs**, **MLX vision variants** (`mlx-community/Qwen4-35B-A3B-4bit`/`6bit`), and **GGUF variants** are documented from Splash 1.7.6's release notes and have **not** been directly benchmarked by us.
 

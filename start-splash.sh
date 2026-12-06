@@ -1,5 +1,5 @@
 #!/bin/bash
-# Qwen4-35B-A3B (Unsloth MLX 4-bit) — Splash 1.7.6 + RadixArk DFlash2 on Apple Silicon.
+# Qwen4-35B-A3B (Unsloth MLX 4-bit) — Splash (>= 1.7.6) + RadixArk DFlash2 on Apple Silicon (M3+ / macOS 26.4+).
 # Usage: ./start-splash.sh [start|stop|restart|status]
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -13,9 +13,20 @@ PIDFILE="${QWEN4_PIDFILE:-$SCRIPT_DIR/splash.pid}"
 LOG="${QWEN4_LOG:-$SCRIPT_DIR/logs/splash-serve.log}"
 mkdir -p "$(dirname "$LOG")"
 
+check_chip() {
+  local brand
+  brand="$(sysctl -n machdep.cpu.brand_string 2>/dev/null || true)"
+  if [[ "$brand" =~ Apple\ M[12]([^0-9]|$) ]]; then
+    echo "ERROR: Detected '$brand'. Splash requires Apple M3 or newer (Metal GPU family 9+) and macOS 26.4+." >&2
+    echo "       Apple M1/M2 Macs are not supported by Splash — use llama.cpp or mlx-lm / oMLX instead." >&2
+    return 1
+  fi
+}
+
 ready() { curl -sf -m 2 "http://127.0.0.1:${PORT}/ready" >/dev/null 2>&1; }
 
 start() {
+  check_chip || return 1
   if ready; then echo "Splash already serving on :${PORT}."; return 0; fi
   if lsof -i ":${PORT}" -sTCP:LISTEN >/dev/null 2>&1; then
     echo "Port ${PORT} is in use by another process." >&2

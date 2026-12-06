@@ -2,13 +2,16 @@
 
 If a user points you to this repository and asks you to install or run **Qwen4-35B-A3B** on their Apple Silicon Mac, follow this procedure step by step.
 
+> **Hard requirement:** Splash requires **Apple M3 or newer** (M3 / M4 / M5 / M6, Metal GPU family 9+) and **macOS 26.4 or later**. **Stop immediately on Apple M1 or M2 Macs (including M1 Max / M1 Ultra / M2 Max / M2 Ultra)** before downloading anything — Splash does not support M1/M2.
+
 ## 1. Pre-flight Checks (Do Not Skip)
 
 Run these read-only checks before installing or downloading anything:
 
 ```bash
 uname -m                          # must be arm64 (Apple Silicon)
-sw_vers -productVersion           # must be >= 26 (required by Splash 1.7.6)
+sysctl -n machdep.cpu.brand_string # MUST be Apple M3 or newer (M1 / M2 are NOT supported!)
+sw_vers -productVersion           # must be >= 26.4 (required by Splash)
 sysctl -n hw.memsize              # unified memory in bytes
 df -h "$HOME"                     # need >= 45 GB free for MLX 4-bit + DFlash2 + cache
 lsof -nP -iTCP:8012 -sTCP:LISTEN  # check if default port 8012 is free
@@ -18,11 +21,11 @@ lsof -nP -iTCP:8012 -sTCP:LISTEN  # check if default port 8012 is free
 
 | Unified Memory | Recommended Command / Model | Notes |
 |---|---|---|
-| **32 GB+** (tested on 128 GB M4 Max) | This recipe as-is: `unsloth/Qwen4-35B-A3B-MLX-4bit` (33 GiB) + `RadixArk/Qwen4-35B-A3B-Dflash2` (0.79 GiB) | 64 GB+ stays 100% resident in RAM; 32–48 GB works automatically via Splash's SSD PLE streaming (`--ple-memory`) |
+| **32 GB+** (tested on 128 GB M4 Max) | This recipe as-is: `unsloth/Qwen4-35B-A3B-MLX-4bit` (33 GiB) + `RadixArk/Qwen4-35B-A3B-Dflash2` (0.79 GiB) | Active weights & experts (~21 GiB) stay in RAM; Splash streams the ~11 GiB PLE table from SSD by default (`--ple-memory auto`) |
 | **32 GB+ (with vision)** | `mlx-community/Qwen4-35B-A3B-4bit` or `6bit` + `RadixArk/Qwen4-35B-A3B-Dflash2` | Includes vision encoder |
 | **24 GB** | Same MLX 4-bit (with Splash SSD PLE/expert streaming) or `splash serve --model unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M` / `:UD-IQ2_M` | Smaller GGUF leaves more headroom for long-context KV cache |
 
-If `sw_vers` is below macOS 26 or CPU is not `arm64`, stop and inform the user that Splash 1.7.6 requires Apple Silicon and macOS 26+.
+If the CPU is not `arm64`, if `machdep.cpu.brand_string` reports **Apple M1 or M2** (any variant — base/Pro/Max/Ultra), or if `sw_vers` is below **macOS 26.4**, **stop immediately** and inform the user that Splash requires **Apple M3 or newer** on **macOS 26.4+** (and suggest `llama.cpp` or `mlx-lm` / `oMLX` on M1/M2 instead).
 
 ## 2. Install or Upgrade Splash (>= 1.7.6)
 
