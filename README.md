@@ -1,9 +1,17 @@
-# Qwen4-35B-A3B on Apple M1 / M2 Macs (oMLX 0.8.5+ · oQ + Lightning MTP · ≥ 24 GB)
+# Qwen4-35B-A3B on Apple M1 / M2 Macs — Draft & Experimental (oMLX 0.8.5+ · `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` · ≥ 24 GB)
 
-Local recipe for running **Qwen4-35B-A3B** (vision + language + bundled **2B MTP** speculative head) on **Apple M1 and M2 Macs with 24 GB+ unified memory** using **[oMLX](https://github.com/jundot/omlx) (`>= 0.8.5`)**, **Lightning MTP**, **Float16 Activations**, and **SSD N-gram PLE Offload**.
+> [!WARNING]
+> **Draft & Experimental Branch:** This `m1-m2` branch is a **draft, experimental** recipe for Apple M1 and M2 Macs (≥ 24 GB unified memory). While the `oMLX 0.8.5` flags, `~/.omlx/model_settings.json` schema, and `mlx-community` `oQ*-mtp` checkpoint requirements were verified against `oMLX 0.8.5`, **this branch has not yet been directly run or benchmarked on physical M1/M2 hardware** (our test Mac is an M4 Max). Expect potential tuning tweaks and please share feedback or benchmarks via issues/PRs.
 
-> **Why a dedicated `m1-m2` branch?**
-> The `main` branch uses **Splash**, which requires **Apple M3 or newer** (Metal GPU family 9+) and **macOS 26.4+**. **oMLX `0.8.5+`** runs natively on **Apple M1 / M2 (as well as M3 / M4 / M5)** starting from **macOS 15.0 Sequoia**, supports Qwen4-35B-A3B out of the box (`jundot/omlx#5921`), enables **Lightning MTP** directly from the bundled MTP weights, accelerates M1/M2 expert kernels with **Float16 Activations**, and offloads the 12.8 GB PLE n-gram table to SSD so **24 GB+ Macs** run cleanly.
+Local recipe for running **Qwen4-35B-A3B** (vision + language + bundled **2B MTP** speculative head) on **Apple M1 and M2 Macs with 24 GB+ unified memory** using **[oMLX](https://github.com/jundot/omlx) (`>= 0.8.5`)** with **`mlx-community/Qwen4-35B-A3B-oQ4e-mtp`** (and `oQ3e-mtp` fallback for 24 GB), **Lightning MTP**, **Float16 Activations**, and **SSD N-gram PLE Offload**.
+
+> **Agent & User Branch Selection by Chip:**
+> - **Apple M3 / M4 / M5 / M6** on **macOS 26.4+** → use the **[`main` branch](https://github.com/BedsideTokens/Qwen4-35B-A3B-Mac-Splash/tree/main)** (**Splash 1.7.7 + RadixArk DFlash2**, tested & verified).
+> - **Apple M1 / M2** (any variant, ≥ 24 GB) or **macOS 15 Sequoia – 26.3** → stay on **`m1-m2`** (**Draft & Experimental** — **oMLX 0.8.5+ + `mlx-community/Qwen4-35B-A3B-oQ4e-mtp`**; Splash does **not** support M1/M2).
+
+## Why `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` for oMLX?
+
+Unlike Splash (which pairs `unsloth/Qwen4-35B-A3B-MLX-4bit` with an external DFlash2 drafter), **oMLX `0.8.5+` requires an `oQ*-mtp` checkpoint such as [`mlx-community/Qwen4-35B-A3B-oQ4e-mtp`](https://huggingface.co/mlx-community/Qwen4-35B-A3B-oQ4e-mtp)** to unlock **Lightning MTP** speculative decoding, vision input, and **SSD N-gram PLE Offload** cleanly out of the box (with `trust_remote_code: true` enabled).
 
 ## Choose Your Checkpoint by Unified Memory
 
@@ -11,10 +19,10 @@ All recommended checkpoints are official `mlx-community` **oQ mixed-precision + 
 
 | Mac Unified Memory (M1 / M2) | Recommended Checkpoint | Disk Size | RAM with SSD PLE Offload (`qwen4_ple_ssd_offload: true`) | RAM with PLE in Memory | Recommended Setting |
 |---|---|---:|---:|---:|---|
-| **24 GB** *(e.g. M2 24 GB)* | **[`mlx-community/Qwen4-35B-A3B-oQ3e-mtp`](https://huggingface.co/mlx-community/Qwen4-35B-A3B-oQ3e-mtp)** *(3.81 bpw backbone)* | 28.74 GiB | **16.8 GiB** *(18.1 GB)* | 28.7 GiB *(won't fit)* | **SSD PLE Offload ON** (`--memory-guard balanced`, leaves ~6–7 GiB for macOS + KV/runtime) |
-| **32–48 GB** *(e.g. M1 Max / M2 Max 32 GB)* | **[`mlx-community/Qwen4-35B-A3B-oQ4e-mtp`](https://huggingface.co/mlx-community/Qwen4-35B-A3B-oQ4e-mtp)** *(4.80 bpw backbone)* | 32.80 GiB | **20.9 GiB** *(22.4 GB)* | 32.8 GiB *(won't fit on 32 GB)* | **SSD PLE Offload ON** (leaves ~10–11 GiB on 32 GB; use `oQ3e-mtp` if you want larger concurrent KV) |
-| **64 GB** *(e.g. M1 Max / M2 Max 64 GB)* | **[`mlx-community/Qwen4-35B-A3B-oQ4e-mtp`](https://huggingface.co/mlx-community/Qwen4-35B-A3B-oQ4e-mtp)** *(or `oQ6e-mtp` with SSD offload)* | 32.80 GiB | 20.9 GiB | **32.8 GiB** | **PLE in RAM** (or SSD offload ON for huge KV headroom / `oQ6e-mtp` at 28.7 GiB) |
-| **96–192 GB** *(e.g. M1 Ultra / M2 Ultra)* | **[`mlx-community/Qwen4-35B-A3B-oQ6e-mtp`](https://huggingface.co/mlx-community/Qwen4-35B-A3B-oQ6e-mtp)** *(6.67 bpw backbone)* | 45.38 GiB | 28.7 GiB | **45.4 GiB** | **PLE in RAM** (or `mlx-community/Qwen4-35B-A3B-oQ8e-mtp` on 128–192 GB) |
+| **32–48 GB** *(e.g. M1 Max / M2 Max 32 GB)* | **[`mlx-community/Qwen4-35B-A3B-oQ4e-mtp`](https://huggingface.co/mlx-community/Qwen4-35B-A3B-oQ4e-mtp)** *(primary oMLX checkpoint, 4.80 bpw backbone)* | 32.80 GiB | **20.9 GiB** *(22.4 GB)* | 32.8 GiB *(won't fit on 32 GB)* | **SSD PLE Offload ON** (leaves ~10–11 GiB on 32 GB) |
+| **24 GB** *(e.g. M2 24 GB)* | **[`mlx-community/Qwen4-35B-A3B-oQ3e-mtp`](https://huggingface.co/mlx-community/Qwen4-35B-A3B-oQ3e-mtp)** *(24 GB safe fallback, 3.81 bpw backbone)* | 28.74 GiB | **16.8 GiB** *(18.1 GB)* | 28.7 GiB *(won't fit)* | **SSD PLE Offload ON** (`--memory-guard balanced`; `oQ4e-mtp` at 20.9 GiB is too tight on 24 GB once macOS + KV are added) |
+| **64 GB** *(e.g. M1 Max / M2 Max 64 GB)* | **[`mlx-community/Qwen4-35B-A3B-oQ4e-mtp`](https://huggingface.co/mlx-community/Qwen4-35B-A3B-oQ4e-mtp)** *(primary oMLX checkpoint)* | 32.80 GiB | 20.9 GiB | **32.8 GiB** | **PLE in RAM** (or SSD offload ON for huge KV headroom / `oQ6e-mtp` at 28.7 GiB) |
+| **96–192 GB** *(e.g. M1 Ultra / M2 Ultra)* | **[`mlx-community/Qwen4-35B-A3B-oQ6e-mtp`](https://huggingface.co/mlx-community/Qwen4-35B-A3B-oQ6e-mtp)** *(or `oQ4e-mtp` / `oQ8e-mtp`)* | 45.38 GiB | 28.7 GiB | **45.4 GiB** | **PLE in RAM** |
 
 > **What is verified vs. hardware-untested:** All `oMLX 0.8.5` CLI flags, `~/.omlx/model_settings.json` keys (`trust_remote_code`, `mtp_enabled`, `vlm_mtp_enabled`, `qwen4_ple_ssd_offload`, `activation_fp16_enabled`, `a8_prefill_min_tokens`), and checkpoint footprints above were verified directly against `oMLX 0.8.5` (`jundot/omlx#5921`) and Hugging Face model manifests. Because our local test Mac is an M4 Max, **real-world tok/s on M1/M2 hardware has not been directly measured by us** — PRs with `bench/bench_qwen4.py` results from M1/M2 Macs (24–192 GB) are warmly welcome!
 

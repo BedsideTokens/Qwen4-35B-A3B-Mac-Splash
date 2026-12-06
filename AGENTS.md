@@ -1,8 +1,19 @@
-# Agent Installation Guide (`AGENTS.md` — Apple M1 / M2 · oMLX 0.8.5+)
+# Agent Installation Guide (`AGENTS.md` — Draft & Experimental · Apple M1 / M2 · oMLX 0.8.5+)
+
+> [!WARNING]
+> **Draft & Experimental:** This `m1-m2` branch has **not yet been hardware-tested on physical M1/M2 Macs**. Tell the user upfront that the M1/M2 oMLX path is still **draft and experimental** before downloading weights.
+
+> **Agent Branch Selector (Run Before Anything Else):**
+> Check `sysctl -n machdep.cpu.brand_string` and `sw_vers -productVersion` first:
+>
+> | Detected Mac | Branch to Use | Stack & Checkpoint | Status |
+> |---|---|---|---|
+> | **Apple M3 / M4 / M5 / M6** + **macOS ≥ 26.4** | **`main`** (`git checkout main`) | Splash `>= 1.7.7` + `unsloth/Qwen4-35B-A3B-MLX-4bit` + `RadixArk/Qwen4-35B-A3B-Dflash2` | **Tested & verified** |
+> | **Apple M1 / M2** *(any variant, ≥ 24 GB)* **or macOS 15.0 – 26.3** | **`m1-m2`** *(this branch)* | oMLX `>= 0.8.5` + **`mlx-community/Qwen4-35B-A3B-oQ4e-mtp`** *(or `oQ3e-mtp` on 24 GB)* + Lightning MTP + Float16 activations + SSD PLE offload | **Draft / Experimental** |
+>
+> **Important checkpoint rule for oMLX:** Do **not** use `unsloth/Qwen4-35B-A3B-MLX-4bit` with oMLX Lightning MTP — oMLX needs an **`mlx-community` `oQ*-mtp` checkpoint** (primary: **`mlx-community/Qwen4-35B-A3B-oQ4e-mtp`** on 32–64 GB; use **`mlx-community/Qwen4-35B-A3B-oQ3e-mtp`** on 24 GB so resident weights stay at `16.8 GiB` with SSD PLE offload).
 
 If a user points you to this branch (`m1-m2`) and asks you to install or run **Qwen4-35B-A3B** with **oMLX + Lightning MTP** on an **Apple M1 or M2 Mac (24 GB+ unified memory)**, follow this procedure step by step.
-
-> **Branch note:** If the Mac is **Apple M3 or newer** running **macOS 26.4+**, you may also mention the [`main`](https://github.com/BedsideTokens/Qwen4-35B-A3B-Mac-Splash/tree/main) Splash + DFlash2 branch, though oMLX works on M1–M5 as well.
 
 ## 1. Pre-flight Checks (Do Not Skip)
 
