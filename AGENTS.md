@@ -2,7 +2,15 @@
 
 If a user points you to this repository and asks you to install or run **Qwen4-35B-A3B** on their Apple Silicon Mac, follow this procedure step by step.
 
-> **Hard requirement:** Splash requires **Apple M3 or newer** (M3 / M4 / M5 / M6, Metal GPU family 9+) and **macOS 26.4 or later**. **Stop immediately on Apple M1 or M2 Macs (including M1 Max / M1 Ultra / M2 Max / M2 Ultra)** before downloading anything — switch to the [`m1-m2` branch](https://github.com/BedsideTokens/Qwen4-35B-A3B-Mac-Splash/tree/m1-m2) (oMLX 0.8.5+ with `oQ*-mtp` checkpoints, Lightning MTP, Float16 activations, and SSD PLE offload for ≥ 24 GB M1/M2 Macs) instead.
+> **Agent Branch Selector (Run Before Anything Else):**
+> Check `sysctl -n machdep.cpu.brand_string` and `sw_vers -productVersion` first and route automatically:
+>
+> | Detected Mac | Branch to Use | Stack & Checkpoint | Status |
+> |---|---|---|---|
+> | **Apple M3 / M4 / M5 / M6** + **macOS ≥ 26.4** | **`main`** *(this branch)* | Splash `>= 1.7.7` + `unsloth/Qwen4-35B-A3B-MLX-4bit` + `RadixArk/Qwen4-35B-A3B-Dflash2` | **Tested & verified** |
+> | **Apple M1 / M2** *(any variant, ≥ 24 GB)* **or macOS 15.0 – 26.3** | **`m1-m2`** (`git checkout m1-m2`) | oMLX `>= 0.8.5` + **`mlx-community/Qwen4-35B-A3B-oQ4e-mtp`** *(or `oQ3e-mtp` on 24 GB)* + Lightning MTP + Float16 activations + SSD PLE offload | **Draft / Experimental** *(not yet hardware-tested on M1/M2; warn the user before proceeding)* |
+>
+> **Stop immediately on M1/M2 or macOS < 26.4** if staying on `main` — Splash does not support M1/M2. Switch to `m1-m2`, clearly inform the user that the M1/M2 oMLX recipe is still **draft and experimental**, and follow `m1-m2`'s `AGENTS.md`.
 
 ## 1. Pre-flight Checks (Do Not Skip)
 
