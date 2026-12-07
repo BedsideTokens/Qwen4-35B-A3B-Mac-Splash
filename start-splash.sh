@@ -1,11 +1,12 @@
 #!/bin/bash
-# Qwen4-35B-A3B (Unsloth MLX 4-bit) — Splash (>= 1.7.7) + RadixArk DFlash2 on Apple Silicon (M3+ / macOS 26.4+).
+# Qwen4-35B-A3B (Unsloth MLX 4-bit) — Splash (>= 1.7.8) + RadixArk DFlash2 on Apple Silicon (M3+ / macOS 26.4+).
 # Usage: ./start-splash.sh [start|stop|restart|status]
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SPLASH="${SPLASH_BIN:-$(command -v splash || echo /opt/homebrew/bin/splash)}"
 PORT="${QWEN4_PORT:-8012}"
 REASONING="${QWEN4_REASONING:-high}"
+STRICT_THINKING="${QWEN4_STRICT_THINKING:-1}"
 IDLE_RELEASE="${QWEN4_IDLE_RELEASE:-10m}"
 PLE_MEMORY="${QWEN4_PLE_MEMORY:-auto}"
 MODEL_DIR="${QWEN4_MODEL_DIR:-$HOME/.omlx/models/Qwen4-35B-A3B-MLX-4bit}"
@@ -46,6 +47,11 @@ start() {
     lsof -i ":${PORT}" -sTCP:LISTEN >&2
     return 1
   fi
+  local extra_args=()
+  case "${STRICT_THINKING}" in
+    0|false|FALSE|off|OFF|no|NO) ;;
+    *) extra_args+=(--strict-thinking) ;;
+  esac
   nohup "$SPLASH" serve \
     --model unsloth/Qwen4-35B-A3B-MLX-4bit \
     --model-dir "$MODEL_DIR" \
@@ -56,6 +62,7 @@ start() {
     --persistent-cache \
     --default-reasoning-effort "$REASONING" \
     --idle-release "$IDLE_RELEASE" \
+    "${extra_args[@]}" \
     >> "$LOG" 2>&1 < /dev/null &
   echo $! > "$PIDFILE"
   for _ in $(seq 1 120); do
@@ -64,7 +71,7 @@ start() {
     sleep 1
   done
   if ready; then
-    echo "Splash serving on :${PORT} — model: Qwen4-35B-A3B-MLX-DFlash2 (reasoning=${REASONING}, idle-release=${IDLE_RELEASE})."
+    echo "Splash serving on :${PORT} — model: Qwen4-35B-A3B-MLX-DFlash2 (reasoning=${REASONING}, strict-thinking=${STRICT_THINKING}, idle-release=${IDLE_RELEASE})."
   else
     echo "Splash did not become ready — see $LOG" >&2
     tail -n 40 "$LOG" >&2

@@ -7,7 +7,7 @@ If a user points you to this repository and asks you to install or run **Qwen4-3
 >
 > | Detected Mac | Branch to Use | Stack & Checkpoint | Status |
 > |---|---|---|---|
-> | **Apple M3 / M4 / M5 / M6** + **macOS ≥ 26.4** | **`main`** *(this branch)* | Splash `>= 1.7.7` + `unsloth/Qwen4-35B-A3B-MLX-4bit` + `RadixArk/Qwen4-35B-A3B-Dflash2` | **Tested & verified** |
+> | **Apple M3 / M4 / M5 / M6** + **macOS ≥ 26.4** | **`main`** *(this branch)* | Splash `>= 1.7.8` + `unsloth/Qwen4-35B-A3B-MLX-4bit` + `RadixArk/Qwen4-35B-A3B-Dflash2` + `--strict-thinking` | **Tested & verified** |
 > | **Apple M1 / M2** *(any variant, ≥ 24 GB)* **or macOS 15.0 – 26.3** | **`m1-m2`** (`git checkout m1-m2`) | oMLX `>= 0.8.5` + **`mlx-community/Qwen4-35B-A3B-oQ4e-mtp`** *(or `oQ3e-mtp` on 24 GB)* + Lightning MTP + Float16 activations + SSD PLE offload | **Draft / Experimental** *(not yet hardware-tested on M1/M2; warn the user before proceeding)* |
 >
 > **Stop immediately on M1/M2 or macOS < 26.4** if staying on `main` — Splash does not support M1/M2. Switch to `m1-m2`, clearly inform the user that the M1/M2 oMLX recipe is still **draft and experimental**, and follow `m1-m2`'s `AGENTS.md`.
@@ -29,13 +29,13 @@ lsof -nP -iTCP:8012 -sTCP:LISTEN  # check if default port 8012 is free
 
 | Unified Memory | Recommended Command / Model | Notes |
 |---|---|---|
-| **32 GB+** (tested on 128 GB M4 Max) | This recipe as-is: `unsloth/Qwen4-35B-A3B-MLX-4bit` (33 GiB) + `RadixArk/Qwen4-35B-A3B-Dflash2` (0.79 GiB) | Active weights & experts (~21 GiB) stay in RAM; Splash streams the ~11 GiB PLE table from SSD by default (`--ple-memory auto`) |
-| **32 GB+ (with vision)** | `mlx-community/Qwen4-35B-A3B-4bit` or `6bit` + `RadixArk/Qwen4-35B-A3B-Dflash2` | Includes vision encoder |
-| **24 GB** | Same MLX 4-bit (with Splash SSD PLE/expert streaming) or `splash serve --model unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M` / `:UD-IQ2_M` | Smaller GGUF leaves more headroom for long-context KV cache |
+| **32 GB+** (tested on 128 GB M4 Max) | This recipe as-is: `unsloth/Qwen4-35B-A3B-MLX-4bit` (~33 GiB, text + vision) + `RadixArk/Qwen4-35B-A3B-Dflash2` (0.79 GiB) | Active weights & experts (~21 GiB) stay in RAM; Splash streams the ~11 GiB PLE table from SSD by default (`--ple-memory auto`) and loads the ~0.86 GiB vision tower |
+| **32 GB+ (alternative MLX)** | `mlx-community/Qwen4-35B-A3B-4bit` or `6bit` + `RadixArk/Qwen4-35B-A3B-Dflash2` | Alternative MLX 4-bit / 6-bit quants |
+| **24 GB** | Same MLX 4-bit (with Splash SSD PLE/expert streaming) or `splash serve --model unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M` / `:UD-IQ2_M` / `ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF` | Smaller GGUF leaves more headroom for long-context KV cache |
 
 If the CPU is not `arm64`, if `machdep.cpu.brand_string` reports **Apple M1 or M2** (any variant — base/Pro/Max/Ultra), or if `sw_vers` is below **macOS 26.4**, **stop immediately** and inform the user that Splash requires **Apple M3 or newer** on **macOS 26.4+** (and suggest `llama.cpp` or `mlx-lm` / `oMLX` on M1/M2 instead).
 
-## 2. Install or Upgrade Splash (>= 1.7.7)
+## 2. Install or Upgrade Splash (>= 1.7.8)
 
 ```bash
 if ! command -v splash >/dev/null 2>&1; then
@@ -44,7 +44,7 @@ if ! command -v splash >/dev/null 2>&1; then
 else
   brew update && brew upgrade splash
 fi
-splash --version   # verify >= 1.7.7
+splash --version   # verify >= 1.7.8
 ```
 
 Do **not** kill other running Splash or oMLX instances on other ports (e.g., `:8000`, `:8002`, `:8010`). If `:8012` is already in use, pick another free port via `QWEN4_PORT=<port>`.

@@ -1,10 +1,10 @@
 # Qwen4-35B-A3B on Apple Silicon M3+ (Splash + RadixArk DFlash2)
 
-Local recipe for **Qwen4-35B-A3B** (`unsloth/Qwen4-35B-A3B-MLX-4bit`, 33 GiB) paired with **RadixArk's DFlash2** parallel block drafter (`RadixArk/Qwen4-35B-A3B-Dflash2`, 0.79 GiB) on **Splash 1.7.7** (tested on **Apple M4 Max**, 128 GB unified memory, macOS 27.0.1), wired into [`pi`](https://github.com/badlogic/pi-mono).
+Local recipe for **Qwen4-35B-A3B** (`unsloth/Qwen4-35B-A3B-MLX-4bit`, ~33 GiB, text + vision) paired with **RadixArk's DFlash2** parallel block drafter (`RadixArk/Qwen4-35B-A3B-Dflash2`, 0.79 GiB) on **Splash 1.7.8** (tested on **Apple M4 Max**, 128 GB unified memory, macOS 27.0.1), wired into [`pi`](https://github.com/badlogic/pi-mono).
 
 > **Hardware requirement & branch selection (for humans and AI agents):**
-> - **Apple M3 or newer** (M3 / M4 / M5 / M6, Metal GPU family 9+) on **macOS 26.4+** → stay on **`main`** (**Splash 1.7.7 + RadixArk DFlash2**, tested & verified).
-> - **Apple M1 or M2** (including M1 Max / M1 Ultra / M2 Max / M2 Ultra, ≥ 24 GB) or **macOS 15 Sequoia – 26.3** → switch to the **[`m1-m2` branch](https://github.com/BedsideTokens/Qwen4-35B-A3B-Mac-Splash/tree/m1-m2)** (**Draft / Experimental** — uses **oMLX 0.8.5+** with **`mlx-community/Qwen4-35B-A3B-oQ4e-mtp`** [or `oQ3e-mtp` on 24 GB] + Lightning MTP + SSD PLE offload). Splash does **not** support M1/M2.
+> - **Apple M3 or newer** (M3 / M4 / M5 / M6, Metal GPU family 9+) on **macOS 26.4+** → stay on **`main`** (**Splash 1.7.8 + RadixArk DFlash2 + `--strict-thinking`**, tested & verified).
+> - **Apple M1 or M2** (including M1 Max / M1 Ultra / M2 Max / M2 Ultra, ≥ 24 GB) or **macOS 15 Sequoia – 26.3** → switch to the **[`m1-m2` branch](https://github.com/BedsideTokens/Qwen4-35B-A3B-Mac-Splash/tree/m1-m2)** (**Draft / Experimental** — uses **oMLX 0.8.5+** [or `0.8.6rc1+` for DFlash] with **`mlx-community/Qwen4-35B-A3B-oQ4e-mtp`** [or `oQ3e-mtp` on 24 GB] + Lightning MTP + SSD PLE offload). Splash does **not** support M1/M2.
 
 ![Qwen4-35B-A3B on Apple M4 Max benchmark](docs/img/qwen4-mac-speed.jpg)
 
@@ -34,21 +34,23 @@ Point your agent (`pi`, Claude Code, Codex, Antigravity, etc.) at this repositor
 ## Requirements
 
 - **Apple M3 or newer** (**M1 and M2 are NOT supported** — Splash requires Apple GPU family 9+, i.e. M3 / M4 / M5 / M6) running **macOS 26.4 or later**.
-- **24 GB+ unified memory** supported by Splash (`>= 1.7.7`):
-  - **64–128 GB** (**tested on MacBook Pro M4 Max 128 GB**): `unsloth/Qwen4-35B-A3B-MLX-4bit` (33 GiB on disk: ~21 GiB active weights + ~11 GiB PLE n-gram table) + DFlash2 (0.79 GiB). Active weights and routed experts (~18.6 GiB) stay 100% resident in RAM, while Splash's default `--ple-memory auto` streams the ~11 GiB PLE table from SSD with a ~198 MiB hot row cache, leaving large KV/prefix cache headroom.
+- **24 GB+ unified memory** supported by Splash (`>= 1.7.8`):
+  - **64–128 GB** (**tested on MacBook Pro M4 Max 128 GB**): `unsloth/Qwen4-35B-A3B-MLX-4bit` (~33 GiB on disk: ~21 GiB active weights + ~11 GiB PLE n-gram table + ~0.86 GiB vision tower) + DFlash2 (0.79 GiB). Active weights and routed experts (~18.6 GiB) stay 100% resident in RAM, while Splash's default `--ple-memory auto` streams the ~11 GiB PLE table from SSD with a ~198 MiB hot row cache, leaving large KV/prefix cache headroom.
   - **32–48 GB** *(supported by Splash, not directly tested by us)*: runs this same MLX 4-bit + DFlash2 recipe out of the box — active weights are ~21 GiB and Splash automatically streams the ~11 GiB PLE n-gram table (and cold experts if needed) from SSD via `--ple-memory` / `--expert-memory`. Expect lower tok/s proportional to chip memory bandwidth and SSD PLE reads.
-  - **24 GB** *(supported by Splash, not directly tested by us)*: runs via automatic SSD PLE/expert streaming (Splash upstream verified 36 GB `UD-Q4_K_M` at 46 tok/s on a 24 GB Mac mini, or use `:UD-IQ2_M` for extra KV headroom).
+  - **24 GB** *(supported by Splash, not directly tested by us)*: runs via automatic SSD PLE/expert streaming (Splash upstream verified 36 GB `UD-Q4_K_M` at 46 tok/s on a 24 GB Mac mini, or use `:UD-IQ2_M` / `ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF` for extra KV headroom).
 
-> **What was tested vs. untested:** All numbers and `pi` checks in this repo were measured on a **MacBook Pro M4 Max (128 GB, macOS 27.0.1)** using `unsloth/Qwen4-35B-A3B-MLX-4bit` (text-only) + `RadixArk/Qwen4-35B-A3B-Dflash2` on **Splash 1.7.7**. **24–48 GB Macs**, **MLX vision variants** (`mlx-community/Qwen4-35B-A3B-4bit`/`6bit`), and **GGUF variants** are documented from Splash's release notes and have **not** been directly benchmarked by us.
+> **What was tested vs. untested:** All numbers and `pi` checks in this repo were measured on a **MacBook Pro M4 Max (128 GB, macOS 27.0.1)** using `unsloth/Qwen4-35B-A3B-MLX-4bit` (text + vision) + `RadixArk/Qwen4-35B-A3B-Dflash2` on **Splash 1.7.7 / 1.7.8**. **24–48 GB Macs**, **`mlx-community` MLX variants** (`mlx-community/Qwen4-35B-A3B-4bit`/`6bit`), and **GGUF variants** (including Unsloth and ISTA-DASLab GSQ-RCO) are documented from Splash's release notes and have **not** been directly benchmarked by us.
 
 ## Setup
 
-### 1. Install or upgrade Splash (>= 1.7.7)
+### 1. Install or upgrade Splash (>= 1.7.8)
 
 ```bash
 brew update && brew upgrade splash
-splash --version   # 1.7.7+
+splash --version   # 1.7.8+
 ```
+
+Splash 1.7.8 adds `--strict-thinking` (prevents Qwen4 from ending an agent turn mid-`<think>`), vision KV spill to SSD, OpenAI API `null`/deep tool-schema fixes, and support for `ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF`.
 
 ### 2. Download weights & DFlash2 drafter
 
@@ -57,7 +59,7 @@ hf download unsloth/Qwen4-35B-A3B-MLX-4bit --local-dir ~/.omlx/models/Qwen4-35B-
 hf download RadixArk/Qwen4-35B-A3B-Dflash2 --local-dir ~/models/Qwen4-35B-A3B-Dflash2
 ```
 
-> Note: `unsloth/Qwen4-35B-A3B-MLX-4bit` is text-only (omits the vision tower). For vision + MLX on Splash, use `mlx-community/Qwen4-35B-A3B-4bit` or `6bit`, or `unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M` with `mmproj`.
+> Note: `unsloth/Qwen4-35B-A3B-MLX-4bit` includes the vision tower (`model-vision.safetensors`, text + image + PDF in Splash). Unsloth's Dec 7 update also bundles the official updated MTP weights (`model-mtp.safetensors`) for `mlx-vlm`/`oMLX`; Splash uses RadixArk DFlash2 instead of MTP, so existing Splash downloads do not need to re-download weights.
 
 ### 3. Start the server
 
@@ -67,7 +69,7 @@ hf download RadixArk/Qwen4-35B-A3B-Dflash2 --local-dir ~/models/Qwen4-35B-A3B-Df
 ./start-splash.sh stop
 ```
 
-Environment overrides: `QWEN4_PORT=8012`, `QWEN4_REASONING=high`, `QWEN4_IDLE_RELEASE=10m`, `QWEN4_PLE_MEMORY=auto`.
+Environment overrides: `QWEN4_PORT=8012`, `QWEN4_REASONING=high`, `QWEN4_STRICT_THINKING=1` (`--strict-thinking`, set `0` to disable), `QWEN4_IDLE_RELEASE=10m`, `QWEN4_PLE_MEMORY=auto`.
 
 ### 4. Configure `pi`
 
@@ -85,7 +87,7 @@ python3 bench/bench_qwen4.py
 
 > **Standing on the shoulders of giants.** Zero model weights, drafters, or inference-engine kernels are authored or hosted here — see [`CREDITS.md`](CREDITS.md) for complete acknowledgements and upstream licenses.
 
-- **Engine:** [Inco AI — Splash](https://github.com/incoai/splash) (`1.7.7`, Apache-2.0)
+- **Engine:** [Inco AI — Splash](https://github.com/incoai/splash) (`1.7.8`, Apache-2.0)
 - **Base model:** [Qwen Team — `Qwen/Qwen4-35B-A3B`](https://huggingface.co/Qwen/Qwen4-35B-A3B) (Apache-2.0)
 - **MLX 4-bit conversion:** [Unsloth — `unsloth/Qwen4-35B-A3B-MLX-4bit`](https://huggingface.co/unsloth/Qwen4-35B-A3B-MLX-4bit)
 - **DFlash2 drafter:** [RadixArk — `RadixArk/Qwen4-35B-A3B-Dflash2`](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Benchmark Qwen4-35B-A3B on Splash (>= 1.7.7) + DFlash2 (Apple Silicon M3+).
+"""Benchmark Qwen4-35B-A3B on Splash (>= 1.7.8) + DFlash2 (Apple Silicon M3+).
 Measures:
   - Decode Prose C1 & C4 (512 tokens, unique nonces, reasoning_effort=low, T=1.0, top_p=0.95, top_k=20)
   - Decode Code  C1 & C4 (512 tokens, unique nonces, reasoning_effort=low, T=1.0, top_p=0.95, top_k=20)
@@ -170,7 +170,7 @@ def main():
     try:
         eng = subprocess.check_output(["splash", "--version"], text=True).strip()
     except Exception:
-        eng = "Splash 1.7.7"
+        eng = "Splash 1.7.8"
     try:
         macos = subprocess.check_output(["sw_vers", "-productVersion"], text=True).strip()
     except Exception:
