@@ -1,0 +1,78 @@
+{
+  "timestamp": "2026-12-12T01:19:14+0100",
+  "hardware": "Apple M4 Max, 128 GB unified memory (macOS 27.0.1, High Power Mode)",
+  "engine": "splash 1.8.0",
+  "model": "unsloth/Qwen4-35B-A3B-MLX-4bit",
+  "drafter": "incoai/Qwen4-35B-A3B-DFlash2",
+  "flags": {
+    "ple_memory": "off",
+    "expert_memory": "off",
+    "kv_format": "int8",
+    "state_format": "fp32",
+    "activations": "bf16",
+    "max_memory": "88G",
+    "idle_release": "20m",
+    "strict_thinking": true
+  },
+  "memory": {
+    "fixed_gib": 35.22,
+    "peak_gib": 35.11,
+    "hard_budget_gib": 88.0,
+    "kv_capacity_tokens": 5070848,
+    "system_free_pct": "66%",
+    "thermal_state": "nominal"
+  },
+  "step_costs_1lane_ms": {
+    "1:8": 12.45,
+    "2:8": 13.33,
+    "3:8": 16.04,
+    "8:8": 17.68,
+    "9:16": 20.88,
+    "16:16": 22.64
+  },
+  "decode_c1_greedy_256t": {
+    "temperature": 0.0,
+    "reasoning_effort": "low",
+    "code": {"decode_tok_s": 207.9, "tok_per_cycle": 4.0, "ttft_ms": 76},
+    "prose": {"decode_tok_s": 174.4, "tok_per_cycle": 3.2, "ttft_ms": 63}
+  },
+  "decode_c1_sampled_256t": {
+    "temperature": 1.0,
+    "top_p": 0.95,
+    "top_k": 20,
+    "reasoning_effort": "low",
+    "prose": {"decode_tok_s": 119.4, "tok_per_cycle": 2.4, "ttft_s": 0.077},
+    "code": {"decode_tok_s": 140.6, "tok_per_cycle": 2.6, "ttft_s": 0.108}
+  },
+  "cold_prefill": {
+    "4K": {"prompt_tokens": 4071, "cached_tokens": 0, "prefill_tok_s": 1941.3, "ttft_s": 2.097},
+    "8K": {"prompt_tokens": 8035, "cached_tokens": 0, "prefill_tok_s": 1827.1, "ttft_s": 4.398}
+  },
+  "baseline_comparisons_same_host": {
+    "splash_1.8.0_radixark_ple_auto_int8_fp32": {
+      "step_8_8_ms": 18.23,
+      "step_16_16_ms": 22.85,
+      "prose_greedy_tok_s": 142.9,
+      "prefill_4k_tok_s": 1809.9,
+      "prefill_8k_tok_s": 1795.4
+    },
+    "splash_1.8.0_radixark_ple_off_int8_fp32_conc2": {
+      "code_greedy_tok_s": 164.4,
+      "prose_greedy_tok_s": 165.9,
+      "prefill_4k_tok_s": 1899.6,
+      "prefill_8k_tok_s": 1769.4
+    },
+    "splash_1.8.0_inco_ple_off_nvfp4_fp32": {
+      "code_greedy_tok_s": 176.1,
+      "prose_greedy_tok_s": 154.1,
+      "prefill_4k_tok_s": 1885.9,
+      "prefill_8k_tok_s": 1760.6
+    },
+    "splash_1.8.0_inco_ple_off_nvfp4_bf16": {
+      "code_greedy_tok_s": 170.2,
+      "prose_greedy_tok_s": 142.4,
+      "prefill_4k_tok_s": 1904.3,
+      "prefill_8k_tok_s": 1794.4
+    }
+  }
+}

@@ -6,7 +6,7 @@
     "models": [
       {
         "id": "Qwen4-35B-A3B-MLX-DFlash2",
-        "name": "Qwen4-35B-A3B MLX 4bit (Unsloth, Splash 1.8.0 + DFlash2 :8012)",
+        "name": "Qwen4-35B-A3B MLX 4bit (Unsloth, Splash 1.8.0 + Inco DFlash2 :8012)",
         "reasoning": true,
         "input": ["text", "image"],
         "contextWindow": 1048576,

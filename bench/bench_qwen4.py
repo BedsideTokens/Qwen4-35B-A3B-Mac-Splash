@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Benchmark Qwen4-35B-A3B on Splash (>= 1.7.8) + DFlash2 (Apple Silicon M3+).
+"""Benchmark Qwen4-35B-A3B on Splash (>= 1.8.0) + Inco DFlash2 (Apple Silicon M3+).
 Measures:
   - Decode Prose C1 & C4 (512 tokens, unique nonces, reasoning_effort=low, T=1.0, top_p=0.95, top_k=20)
   - Decode Code  C1 & C4 (512 tokens, unique nonces, reasoning_effort=low, T=1.0, top_p=0.95, top_k=20)
@@ -170,20 +170,33 @@ def main():
     try:
         eng = subprocess.check_output(["splash", "--version"], text=True).strip()
     except Exception:
-        eng = "Splash 1.7.8"
+        eng = "Splash 1.8.0"
     try:
         macos = subprocess.check_output(["sw_vers", "-productVersion"], text=True).strip()
     except Exception:
         macos = "27.0.1"
+
+    kv_fmt, act_fmt, state_fmt, ple_mode = "int8", "bf16", "fp32", "unknown"
+    try:
+        with urllib.request.urlopen(BASE.rsplit("/v1", 1)[0] + "/status", timeout=5) as r:
+            st = json.loads(r.read())
+        kv_fmt = st.get("identity", {}).get("kv", {}).get("format", kv_fmt)
+        act_fmt = st.get("identity", {}).get("cache", {}).get("activations", act_fmt)
+        state_fmt = st.get("memory_plan", {}).get("model", {}).get("state_format", state_fmt)
+        ple_mode = "auto (SSD streaming)" if st.get("streamed_table") is not None else "off (resident in RAM)"
+    except Exception:
+        pass
 
     results = {
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "hardware": f"Apple M4 Max, 128 GB unified memory (macOS {macos})",
         "engine": eng,
         "model": "unsloth/Qwen4-35B-A3B-MLX-4bit",
-        "drafter": "RadixArk/Qwen4-35B-A3B-Dflash2",
-        "kv_format": "int8",
-        "activations": "bf16",
+        "drafter": "incoai/Qwen4-35B-A3B-DFlash2",
+        "kv_format": kv_fmt,
+        "state_format": state_fmt,
+        "activations": act_fmt,
+        "ple_memory": ple_mode,
         "decode_settings": {"max_tokens": 512, "reasoning_effort": "low", "temperature": 1.0, "top_p": 0.95, "top_k": 20},
     }
     print("1/5 Decode Prose C1...", flush=True)

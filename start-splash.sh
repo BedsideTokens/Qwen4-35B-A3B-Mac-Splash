@@ -1,5 +1,7 @@
 #!/bin/bash
-# Qwen4-35B-A3B (Unsloth MLX 4-bit) — Splash (>= 1.8.0) + RadixArk DFlash2 on Apple Silicon (M3+ / macOS 26.4+).
+# Qwen4-35B-A3B (Unsloth MLX 4-bit) — Splash (>= 1.8.0) + Inco DFlash2 on Apple Silicon (M3+ / macOS 26.4+).
+# On 96–128 GB Macs: pins full 10.7 GiB PLE table & routed experts in RAM with --max-memory 88G (~40 GiB OS headroom).
+# On 24–64 GB Macs: keeps Splash automatic PLE/expert streaming & memory planning.
 # Usage: ./start-splash.sh [start|stop|restart|status]
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -7,10 +9,35 @@ SPLASH="${SPLASH_BIN:-$(command -v splash || echo /opt/homebrew/bin/splash)}"
 PORT="${QWEN4_PORT:-8012}"
 REASONING="${QWEN4_REASONING:-high}"
 STRICT_THINKING="${QWEN4_STRICT_THINKING:-1}"
-IDLE_RELEASE="${QWEN4_IDLE_RELEASE:-10m}"
-PLE_MEMORY="${QWEN4_PLE_MEMORY:-auto}"
+IDLE_RELEASE="${QWEN4_IDLE_RELEASE:-20m}"
+KV_FORMAT="${QWEN4_KV_FORMAT:-int8}"
+STATE_FORMAT="${QWEN4_STATE_FORMAT:-fp32}"
+
+# Auto-size PLE/expert residency and Metal memory cap by unified memory.
+MEM_GB=$(( $(sysctl -n hw.memsize 2>/dev/null || echo 0) / 1073741824 ))
+if (( MEM_GB >= 96 )); then
+  DEFAULT_PLE_MEMORY="off"
+  DEFAULT_EXPERT_MEMORY="off"
+  DEFAULT_MAX_MEMORY="88G"
+else
+  DEFAULT_PLE_MEMORY="auto"
+  DEFAULT_EXPERT_MEMORY="auto"
+  DEFAULT_MAX_MEMORY=""
+fi
+PLE_MEMORY="${QWEN4_PLE_MEMORY:-$DEFAULT_PLE_MEMORY}"
+EXPERT_MEMORY="${QWEN4_EXPERT_MEMORY:-$DEFAULT_EXPERT_MEMORY}"
+MAX_MEMORY="${QWEN4_MAX_MEMORY:-$DEFAULT_MAX_MEMORY}"
+
 MODEL_DIR="${QWEN4_MODEL_DIR:-$HOME/.omlx/models/Qwen4-35B-A3B-MLX-4bit}"
-DRAFT_DIR="${QWEN4_DRAFT_DIR:-$HOME/models/Qwen4-35B-A3B-Dflash2}"
+if [[ -z "${QWEN4_DRAFT_DIR:-}" ]]; then
+  if [[ -f "$HOME/models/Qwen4-35B-A3B-DFlash2-incoai/model.safetensors" ]]; then
+    DRAFT_DIR="$HOME/models/Qwen4-35B-A3B-DFlash2-incoai"
+  else
+    DRAFT_DIR="$HOME/models/Qwen4-35B-A3B-Dflash2"
+  fi
+else
+  DRAFT_DIR="$QWEN4_DRAFT_DIR"
+fi
 PIDFILE="${QWEN4_PIDFILE:-$SCRIPT_DIR/splash.pid}"
 LOG="${QWEN4_LOG:-$SCRIPT_DIR/logs/splash-serve.log}"
 mkdir -p "$(dirname "$LOG")"
@@ -35,6 +62,9 @@ check_platform() {
     echo "ERROR: Detected macOS $ver. Splash requires macOS 26.4 or later." >&2
     return 1
   fi
+  if pmset -g 2>/dev/null | grep -qE 'powermode[[:space:]]+1'; then
+    echo "WARNING: Low Power Mode is ON — GPU clocks are reduced. Switch to High Power Mode on AC." >&2
+  fi
 }
 
 ready() { curl -sf -m 2 "http://127.0.0.1:${PORT}/ready" >/dev/null 2>&1; }
@@ -52,6 +82,9 @@ start() {
     0|false|FALSE|off|OFF|no|NO) ;;
     *) extra_args+=(--strict-thinking) ;;
   esac
+  if [[ -n "$MAX_MEMORY" && "$MAX_MEMORY" != "auto" ]]; then
+    extra_args+=(--max-memory "$MAX_MEMORY")
+  fi
   nohup "$SPLASH" serve \
     --model unsloth/Qwen4-35B-A3B-MLX-4bit \
     --model-dir "$MODEL_DIR" \
@@ -59,6 +92,9 @@ start() {
     --served-model-name Qwen4-35B-A3B-MLX-DFlash2 \
     --port "$PORT" \
     --ple-memory "$PLE_MEMORY" \
+    --expert-memory "$EXPERT_MEMORY" \
+    --kv-format "$KV_FORMAT" \
+    --state-format "$STATE_FORMAT" \
     --persistent-cache \
     --default-reasoning-effort "$REASONING" \
     --idle-release "$IDLE_RELEASE" \
@@ -71,7 +107,7 @@ start() {
     sleep 1
   done
   if ready; then
-    echo "Splash serving on :${PORT} — model: Qwen4-35B-A3B-MLX-DFlash2 (reasoning=${REASONING}, strict-thinking=${STRICT_THINKING}, idle-release=${IDLE_RELEASE})."
+    echo "Splash serving on :${PORT} — model: Qwen4-35B-A3B-MLX-DFlash2 (draft=$(basename "$DRAFT_DIR"), ple=${PLE_MEMORY}, experts=${EXPERT_MEMORY}, kv=${KV_FORMAT}, state=${STATE_FORMAT}, max-mem=${MAX_MEMORY:-auto}, reasoning=${REASONING}, strict-thinking=${STRICT_THINKING}, idle-release=${IDLE_RELEASE})."
   else
     echo "Splash did not become ready — see $LOG" >&2
     tail -n 40 "$LOG" >&2
