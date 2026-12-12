@@ -1,5 +1,5 @@
 #!/bin/bash
-# Qwen4-35B-A3B (Unsloth MLX 4-bit) — Splash (>= 1.7.8) + RadixArk DFlash2 on Apple Silicon (M3+ / macOS 26.4+).
+# Qwen4-35B-A3B (Unsloth MLX 4-bit) — Splash (>= 1.8.0) + RadixArk DFlash2 on Apple Silicon (M3+ / macOS 26.4+).
 # Usage: ./start-splash.sh [start|stop|restart|status]
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -24,7 +24,7 @@ check_platform() {
   brand="$(sysctl -n machdep.cpu.brand_string 2>/dev/null || true)"
   if [[ "$brand" =~ Apple\ M[12]([^0-9]|$) ]]; then
     echo "ERROR: Detected '$brand'. Splash requires Apple M3 or newer (Metal GPU family 9+) and macOS 26.4+." >&2
-    echo "       Apple M1/M2 Macs are not supported by Splash — use llama.cpp or mlx-lm / oMLX instead." >&2
+    echo "       Apple M1/M2 Macs are not supported by Splash — switch to the m1-m2 branch (nanoattention + DFlash2 / oMLX)." >&2
     return 1
   fi
   local ver major minor

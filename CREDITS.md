@@ -8,7 +8,7 @@
 ## Primary Creators (All Credit Belongs Here)
 
 ### 1. Inco AI — Creators of [Splash](https://github.com/incoai/splash)
-Everything in this recipe runs on **[Splash](https://github.com/incoai/splash)** (`1.7.8`, Apache License 2.0) — Inco AI's native Apple Silicon Metal inference engine (Apple M3+, macOS 26.4+) featuring:
+Everything in this recipe runs on **[Splash](https://github.com/incoai/splash)** (`1.8.0`, Apache License 2.0) — Inco AI's native Apple Silicon Metal inference engine (Apple M3+, macOS 26.4+) featuring:
 - Day-0 `Qwen4-35B-A3B` support with native 1M context window (`1,048,576` tokens), specialized Metal kernels, and automatic memory planning
 - Built-in **DFlash 2** parallel block speculative decoding (`7` draft proposals / `8`-token verification window)
 - Automatic SSD PLE n-gram streaming (`--ple-memory auto`), `int8` KV cache, vision KV spill to SSD, `--strict-thinking` (prevents mid-thought turn termination), end-of-reply state caching for multi-turn agents, persistent prefix cache, and automatic `--idle-release`
