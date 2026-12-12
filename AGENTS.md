@@ -1,19 +1,15 @@
-# Agent Installation Guide (`AGENTS.md` — Draft & Experimental · Apple M1 / M2 · oMLX 0.8.5+)
-
-> [!WARNING]
-> **Draft & Experimental:** This `m1-m2` branch has **not yet been hardware-tested on physical M1/M2 Macs**. Tell the user upfront that the M1/M2 oMLX path is still **draft and experimental** before downloading weights.
+# Agent Installation Guide (`AGENTS.md` — Apple M1 / M2 · `nanoattention` + `oMLX`)
 
 > **Agent Branch Selector (Run Before Anything Else):**
-> Check `sysctl -n machdep.cpu.brand_string` and `sw_vers -productVersion` first:
+> Check `sysctl -n machdep.cpu.brand_string`, `sw_vers -productVersion`, and `sysctl -n hw.memsize` first:
 >
-> | Detected Mac | Branch to Use | Stack & Checkpoint | Status |
+> | Detected Mac | Branch / Path to Use | Stack & Checkpoint | Status |
 > |---|---|---|---|
-> | **Apple M3 / M4 / M5 / M6** + **macOS ≥ 26.4** | **`main`** (`git checkout main`) | Splash `>= 1.7.7` + `unsloth/Qwen4-35B-A3B-MLX-4bit` + `RadixArk/Qwen4-35B-A3B-Dflash2` | **Tested & verified** |
-> | **Apple M1 / M2** *(any variant, ≥ 24 GB)* **or macOS 15.0 – 26.3** | **`m1-m2`** *(this branch)* | oMLX `>= 0.8.5` + **`mlx-community/Qwen4-35B-A3B-oQ4e-mtp`** *(or `oQ3e-mtp` on 24 GB)* + Lightning MTP + Float16 activations + SSD PLE offload | **Draft / Experimental** |
->
-> **Important checkpoint rule for oMLX:** Do **not** use `unsloth/Qwen4-35B-A3B-MLX-4bit` with oMLX Lightning MTP — oMLX needs an **`mlx-community` `oQ*-mtp` checkpoint** (primary: **`mlx-community/Qwen4-35B-A3B-oQ4e-mtp`** on 32–64 GB; use **`mlx-community/Qwen4-35B-A3B-oQ3e-mtp`** on 24 GB so resident weights stay at `16.8 GiB` with SSD PLE offload).
+> | **Apple M3 / M4 / M5 / M6** + **macOS ≥ 26.4** | **`main`** (`git checkout main`) | Splash `>= 1.8.0` + `unsloth/Qwen4-35B-A3B-MLX-4bit` + `RadixArk/Qwen4-35B-A3B-Dflash2` | **Verified on M4 Max 128 GB** |
+> | **Apple M1 / M2** with **≥ 64 GB RAM** *(text-first, fastest)* | **`m1-m2` → Path A (`nanoattention`)** | `nanoattention v0.3.86` (+ `patches/m1max-32core-prefill.patch`) + `mlx-community/Qwen4-35B-A3B-4bit` (`Q4_g64`) + `RadixArk/Qwen4-35B-A3B-Dflash2` | **Verified on M1 Max 64 GB** |
+> | **Apple M1 / M2** with **24–48 GB RAM** *(or 64 GB+ needing vision input / DMG install)* | **`m1-m2` → Path B (`oMLX`)** | `oMLX >= 0.8.5` + `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` *(or `oQ3e-mtp` on 24 GB)* + Lightning MTP + SSD PLE offload | **Verified on M1 Max 64 GB** *(24–48 GB offload config verified against `oMLX 0.8.5`)* |
 
-If a user points you to this branch (`m1-m2`) and asks you to install or run **Qwen4-35B-A3B** with **oMLX + Lightning MTP** on an **Apple M1 or M2 Mac (24 GB+ unified memory)**, follow this procedure step by step.
+---
 
 ## 1. Pre-flight Checks (Do Not Skip)
 
@@ -24,110 +20,106 @@ uname -m                           # must be arm64 (Apple Silicon)
 sysctl -n machdep.cpu.brand_string # Apple M1 / M2 (or newer)
 sw_vers -productVersion            # must be >= 15.0 (Sequoia or macOS 26/27)
 sysctl -n hw.memsize               # unified memory in bytes (must be >= 24 GB)
-df -h "$HOME"                      # need >= 40 GB free (oQ3e: 29 GiB, oQ4e: 33 GiB, oQ6e: 45 GiB)
-lsof -nP -iTCP:8014 -sTCP:LISTEN   # check if default port 8014 is free
+df -h "$HOME"                      # need >= 40 GB free
+lsof -nP -iTCP:8088 -sTCP:LISTEN   # default port for Path A (nanoattention)
+lsof -nP -iTCP:8014 -sTCP:LISTEN   # default port for Path B (oMLX)
 ```
 
 Stop and inform the user if:
 - CPU is not `arm64`, or
 - `sw_vers` is below **macOS 15.0**, or
-- Unified memory is below **24 GB** (even `oQ3e-mtp` with SSD PLE offload requires `16.8 GiB` for weights alone before macOS + KV cache).
+- Unified memory is below **24 GB**.
 
-### Choose Checkpoint & SSD PLE Offload by Unified Memory
+Do **not** kill existing inference servers running on other ports (e.g., `:8000`, `:8002`, `:8012`). Override `QWEN4_NANO_PORT` or `QWEN4_OMLX_PORT` if default ports are busy.
 
-| Unified Memory | Hugging Face Repo | Local Directory (`~/.omlx/models/...`) | `qwen4_ple_ssd_offload` | Weights in RAM |
-|---|---|---|---|---:|
-| **24 GB** | `mlx-community/Qwen4-35B-A3B-oQ3e-mtp` | `Qwen4-35B-A3B-oQ3e-mtp` | **`true`** *(required)* | **16.8 GiB** |
-| **32–48 GB** | `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` | `Qwen4-35B-A3B-oQ4e-mtp` | **`true`** *(required on 32–48 GB)* | **20.9 GiB** |
-| **64 GB** | `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` | `Qwen4-35B-A3B-oQ4e-mtp` | `false` *(or `true` for huge KV)* | **32.8 GiB** *(20.9 GiB offloaded)* |
-| **96–192 GB** | `mlx-community/Qwen4-35B-A3B-oQ6e-mtp` | `Qwen4-35B-A3B-oQ6e-mtp` | `false` | **45.4 GiB** |
+---
 
-## 2. Install or Verify oMLX (`>= 0.8.5`)
+## 2A. Path A — `nanoattention` + DFlash2 (Recommended for 64 GB+ M1/M2)
 
-Check if `omlx` is already installed:
+Use Path A when unified memory is **≥ 64 GB** and the user wants the fastest cold prefill, instant `.nkv`/`.df2` multi-turn warm cache reload, and fastest DFlash2 code decode in pure FP32.
 
+**Checkpoint rule:** Never point `nanoattention` at `oQ4e-mtp` (6-bit tensor) or `unsloth/Qwen4-35B-A3B-MLX-4bit` (5-bit tensors) — `nanoattention` requires uniform **`mlx-community/Qwen4-35B-A3B-4bit`** (`Q4_g64`).
+
+### 2A.1 Clone, Patch, and Build
 ```bash
-omlx --version   # must be >= 0.8.5
+git clone https://github.com/justrach/nanoattention.git "$HOME/src/nanoattention"
+cd "$HOME/src/nanoattention"
+git checkout v0.3.86
+git apply "$OLDPWD/patches/m1max-32core-prefill.patch"
+zig build -Doptimize=ReleaseFast
 ```
 
-If missing or older than `0.8.5`:
-- **Recommended (includes native custom Metal kernels with no Xcode needed):** Ask the user to install the `oMLX 0.8.5+` DMG from `https://github.com/jundot/omlx/releases` (`oMLX-0.8.5-macos15-sequoia.dmg` on macOS 15 or `oMLX-0.8.5-macos26-27.dmg` on macOS 26/27) and launch it once so `~/.omlx/bin/omlx` is installed.
-- **CLI alternative (if full Xcode is installed):**
-  ```bash
-  brew tap jundot/omlx https://github.com/jundot/omlx
-  brew install jundot/omlx/omlx --with-custom-kernel
-  ```
+### 2A.2 Set Up Python 3.12+ Venv (`transformers >= 5.0`)
+macOS system Python 3.9 with `transformers 4.x` fails on Qwen4's `TokenizersBackend`. Create a dedicated venv with Python 3.12–3.14:
+```bash
+python3.14 -m venv "$HOME/src/nanoattention/.venv"   # or python3.12 / python3.13
+"$HOME/src/nanoattention/.venv/bin/pip" install --upgrade pip
+"$HOME/src/nanoattention/.venv/bin/pip" install "transformers>=5.0" tokenizers jinja2 numpy
+```
 
-Do **not** kill other running oMLX or Splash instances on other ports (e.g., `:8000`, `:8002`, `:8012`). If `:8014` is in use, pass `QWEN4_OMLX_PORT=<port>`.
+### 2A.3 Download Weights & DFlash2 Drafter
+```bash
+mkdir -p "$HOME/models"
+HF_HUB_DISABLE_XET=1 hf download mlx-community/Qwen4-35B-A3B-4bit \
+  --local-dir "$HOME/models/qwen4-35b-a3b-4bit" --max-workers 8
+HF_HUB_DISABLE_XET=1 hf download RadixArk/Qwen4-35B-A3B-Dflash2 \
+  --local-dir "$HOME/models/qwen4-35b-a3b-dflash2" --max-workers 8
+```
 
-## 3. Download the Selected `oQ*-mtp` Checkpoint
+### 2A.4 Start & Verify
+```bash
+./start-nanoattention.sh start
+./start-nanoattention.sh status
+./start-nanoattention.sh test
+```
+Confirm `"content": "READY"`, `"kv_storage": "fp32"`, and `speculative_accepted > 0`.
 
-Example for 32–64 GB (`oQ4e-mtp`; swap to `oQ3e-mtp` on 24 GB or `oQ6e-mtp` on 96 GB+):
+### 2A.5 Wire into `pi` (Optional — Backup First)
+```bash
+cp ~/.pi/agent/models.json ~/.pi/agent/models.json.bak-pre-qwen4-nano
+```
+Merge `"qwen4-nanoattention"` from [`pi/models-snippet-nanoattention.json`](pi/models-snippet-nanoattention.json) under `"providers"` in `~/.pi/agent/models.json`.
 
+---
+
+## 2B. Path B — `oMLX 0.8.5+` + Lightning MTP (Required for 24–48 GB, Zero-Build Option on 64 GB+)
+
+**Checkpoint rule:** `oMLX 0.8.5+` Lightning MTP requires an **`mlx-community` `oQ*-mtp` checkpoint**:
+- **24 GB:** `mlx-community/Qwen4-35B-A3B-oQ3e-mtp` (`qwen4_ple_ssd_offload: true`, `16.8 GiB` RAM)
+- **32–48 GB:** `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` (`qwen4_ple_ssd_offload: true`, `20.9 GiB` RAM)
+- **64 GB:** `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` (`qwen4_ple_ssd_offload: false`, `32.8 GiB` RAM)
+- **96–192 GB:** `mlx-community/Qwen4-35B-A3B-oQ6e-mtp` (`qwen4_ple_ssd_offload: false`, `45.4 GiB` RAM)
+
+### 2B.1 Install `oMLX >= 0.8.5`
+Ask the user to install the `oMLX 0.8.5+` DMG from `https://github.com/jundot/omlx/releases` (includes custom Metal kernels, no Xcode needed), or install via Homebrew (`brew tap jundot/omlx https://github.com/jundot/omlx && brew install jundot/omlx/omlx --with-custom-kernel`).
+
+### 2B.2 Download, Configure, Start, and Verify
 ```bash
 mkdir -p "$HOME/.omlx/models"
 hf download mlx-community/Qwen4-35B-A3B-oQ4e-mtp \
   --local-dir "$HOME/.omlx/models/Qwen4-35B-A3B-oQ4e-mtp"
-```
-
-## 4. Configure `~/.omlx/model_settings.json` (With Automatic Backup)
-
-Run the bundled helper script (it backs up `~/.omlx/model_settings.json` before merging and auto-enables `trust_remote_code`, `mtp_enabled`, `vlm_mtp_enabled`, `qwen4_ple_ssd_offload` for `< 60 GB`, `activation_fp16_enabled` for M1/M2, `a8_prefill_min_tokens: 128`, and official sampling `T=1.0, top_p=0.95, top_k=20`):
-
-```bash
-python3 configure-omlx.py --model-id Qwen4-35B-A3B-oQ4e-mtp   # or oQ3e-mtp / oQ6e-mtp
-```
-
-Verify the entry looks right first with `--dry-run` if desired.
-
-## 5. Start & Verify the Server
-
-```bash
+python3 configure-omlx.py --model-id Qwen4-35B-A3B-oQ4e-mtp
 ./start-omlx.sh start
-curl -sf http://127.0.0.1:${QWEN4_OMLX_PORT:-8014}/v1/models
-```
-
-Run a live completion test (swap `"model"` if you installed `oQ3e-mtp` or `oQ6e-mtp`):
-
-```bash
 curl -sf http://127.0.0.1:${QWEN4_OMLX_PORT:-8014}/v1/chat/completions \
   -H "Content-Type: application/json" \
-  -d '{
-    "model": "Qwen4-35B-A3B-oQ4e-mtp",
-    "messages": [{"role": "user", "content": "Reply with one word: READY"}],
-    "max_tokens": 64,
-    "temperature": 1.0,
-    "top_p": 0.95,
-    "top_k": 20,
-    "reasoning_effort": "low"
-  }'
+  -d '{"model":"Qwen4-35B-A3B-oQ4e-mtp","messages":[{"role":"user","content":"Reply with one word: READY"}],"max_tokens":64,"temperature":1.0,"top_p":0.95,"top_k":20,"reasoning_effort":"low"}'
 ```
 
-Confirm `"READY"` is returned cleanly and check `logs/omlx-serve.log` to verify Lightning MTP and (on `< 64 GB` Macs) SSD PLE offload activated cleanly without OOM warnings.
-
-## 6. Wire into `pi` (Optional — Ask or Backup First)
-
-Always back up `~/.pi/agent/models.json` and `~/.pi/agent/settings.json` before editing:
-
+### 2B.3 Wire into `pi` (Optional — Backup First)
 ```bash
 cp ~/.pi/agent/models.json ~/.pi/agent/models.json.bak-pre-qwen4-omlx
-cp ~/.pi/agent/settings.json ~/.pi/agent/settings.json.bak-pre-qwen4-omlx
 ```
+Merge `"qwen4-omlx"` from [`pi/models-snippet.json`](pi/models-snippet.json) under `"providers"` in `~/.pi/agent/models.json`.
 
-- Merge `"qwen4-omlx"` from [`pi/models-snippet.json`](pi/models-snippet.json) under `"providers"` in `~/.pi/agent/models.json` (preserving all existing providers!).
-- Update `"id"` to match your downloaded directory (`Qwen4-35B-A3B-oQ3e-mtp`, `Qwen4-35B-A3B-oQ4e-mtp`, or `Qwen4-35B-A3B-oQ6e-mtp`) and `"baseUrl"` if using a custom port.
-- Keep `"thinkingLevelMap"` mapping strictly to `none | low | high | xhigh`.
+---
 
-## 7. Benchmark (Optional)
+## Thermal Safety Rules for Benchmarking on M1/M2 Laptops
 
-```bash
-python3 bench/bench_qwen4.py
-```
-
-Writes JSON results to `results/bench-mac-omlx-mtp.json`.
+- Monitor `NSProcessInfo.processInfo.thermalState` (`0=nominal, 1=fair, 2=serious, 3=critical`), not just `pmset -g therm`.
+- Pause immediately and cool down if `thermalState >= 1` during repeated long-context prefill tests.
 
 ## Security & Privacy Rules
 
-- Keep default bind host at `127.0.0.1`. Do **not** expose `0.0.0.0` without explicit user confirmation and `--api-key`.
+- Keep default bind host at `127.0.0.1`. Do **not** expose `0.0.0.0` without explicit user confirmation and an API key.
 - Never commit personal paths, private IPs, SSH hostnames, API keys, credentials, or patient data.
 - Never add AI co-author trailers to git commits.

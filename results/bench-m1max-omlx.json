@@ -1,0 +1,342 @@
+{
+  "meta": {
+    "server_base": "http://127.0.0.1:8000",
+    "model_id_served": [
+      "Qwen4-35B-A3B"
+    ],
+    "model_used": "Qwen4-35B-A3B",
+    "timestamp_utc": "2026-12-11T22:56:16Z",
+    "machine": "arm64",
+    "hardware": "Apple M1 Max (32-core GPU, 64 GB unified memory)",
+    "engine": "oMLX 0.8.5",
+    "checkpoint": "mlx-community/Qwen4-35B-A3B-oQ4e-mtp"
+  },
+  "warmup": {
+    "total_s": 13.537328208,
+    "ttft_s": 13.114082208,
+    "completion_tokens": 16,
+    "prompt_tokens": 25,
+    "cached_tokens": 0,
+    "error": null,
+    "detail": null
+  },
+  "decode": [
+    {
+      "total_s": 3.7814633329999996,
+      "ttft_s": 0.5030550409999996,
+      "decode_s": 3.278408292,
+      "completion_tokens": 256,
+      "chunks": 29,
+      "chars": 848,
+      "decode_tok_s": 77.78164807057534,
+      "usage": {
+        "prompt_tokens": 96,
+        "completion_tokens": 256,
+        "total_tokens": 352,
+        "input_tokens": 96,
+        "output_tokens": 256,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 256
+        },
+        "time_to_first_token": 0.5,
+        "time_to_first_visible_token": 0.5,
+        "total_time": 3.78,
+        "prompt_eval_duration": 0.5,
+        "generation_duration": 3.28,
+        "prompt_tokens_per_second": 192.68,
+        "generation_tokens_per_second": 78.12
+      },
+      "cached_tokens": 0,
+      "prompt_tokens": 96,
+      "finish_reason": "length",
+      "preview": "\nThe user wants a detailed technical essay on articular cartilage physiology and synovial inflammation, chondrocyte metabolism, ECM, mechanobiology, cytokine signaling, OA progression. Straightforward",
+      "kind": "prose",
+      "run": 1,
+      "nonce": "8abd8f9428124454"
+    },
+    {
+      "total_s": 3.729636041999999,
+      "ttft_s": 0.3795463340000005,
+      "decode_s": 3.3500897079999987,
+      "completion_tokens": 256,
+      "chunks": 29,
+      "chars": 1065,
+      "decode_tok_s": 76.11736467565665,
+      "usage": {
+        "prompt_tokens": 95,
+        "completion_tokens": 256,
+        "total_tokens": 351,
+        "input_tokens": 95,
+        "output_tokens": 256,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 256
+        },
+        "time_to_first_token": 0.38,
+        "time_to_first_visible_token": 0.38,
+        "total_time": 3.72,
+        "prompt_eval_duration": 0.38,
+        "generation_duration": 3.35,
+        "prompt_tokens_per_second": 253.27,
+        "generation_tokens_per_second": 76.44
+      },
+      "cached_tokens": 0,
+      "prompt_tokens": 95,
+      "finish_reason": "length",
+      "preview": "\nThe user wants a detailed technical essay on articular cartilage physiology and synovial inflammation, chondrocyte metabolism, matrix, mechanical loading, cytokine signalling, OA progression. Straigh",
+      "kind": "prose",
+      "run": 2,
+      "nonce": "bf0c87d3e5fb477e"
+    },
+    {
+      "total_s": 3.8758880829999995,
+      "ttft_s": 0.38341016599999733,
+      "decode_s": 3.492477917000002,
+      "completion_tokens": 256,
+      "chunks": 30,
+      "chars": 1085,
+      "decode_tok_s": 73.01406223895097,
+      "usage": {
+        "prompt_tokens": 95,
+        "completion_tokens": 256,
+        "total_tokens": 351,
+        "input_tokens": 95,
+        "output_tokens": 256,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 256
+        },
+        "time_to_first_token": 0.38,
+        "time_to_first_visible_token": 0.38,
+        "total_time": 3.87,
+        "prompt_eval_duration": 0.38,
+        "generation_duration": 3.49,
+        "prompt_tokens_per_second": 250.34,
+        "generation_tokens_per_second": 73.31
+      },
+      "cached_tokens": 0,
+      "prompt_tokens": 95,
+      "finish_reason": "length",
+      "preview": "\nThe user wants a complete implementation with tests. Provide code: LRU cache with TTL, thread safety, stats, background reaper thread, plus pytest tests. Let me write carefully and concisely but comp",
+      "kind": "python",
+      "run": 1,
+      "nonce": "9c3f5f21ed074de3"
+    },
+    {
+      "total_s": 3.994338083999999,
+      "ttft_s": 0.4175470419999989,
+      "decode_s": 3.576791042,
+      "completion_tokens": 256,
+      "chunks": 31,
+      "chars": 1051,
+      "decode_tok_s": 71.29295421669757,
+      "usage": {
+        "prompt_tokens": 97,
+        "completion_tokens": 256,
+        "total_tokens": 353,
+        "input_tokens": 97,
+        "output_tokens": 256,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 256
+        },
+        "time_to_first_token": 0.41,
+        "time_to_first_visible_token": 0.41,
+        "total_time": 3.99,
+        "prompt_eval_duration": 0.41,
+        "generation_duration": 3.58,
+        "prompt_tokens_per_second": 234.49,
+        "generation_tokens_per_second": 71.59
+      },
+      "cached_tokens": 0,
+      "prompt_tokens": 97,
+      "finish_reason": "length",
+      "preview": "\nThe user wants a complete implementation with tests. Let me write clean, well-documented code: TTLLRUCache with threading.Lock (or RLock), OrderedDict, stats via counters, background reaper thread as",
+      "kind": "python",
+      "run": 2,
+      "nonce": "46d4a247d0524f4e"
+    }
+  ],
+  "prefill": [
+    {
+      "total_s": 3.5959935839999986,
+      "ttft_s": 3.391139041999999,
+      "decode_s": 0.20485454199999964,
+      "completion_tokens": 8,
+      "chunks": 3,
+      "chars": 7281,
+      "decode_tok_s": 34.17058724526602,
+      "usage": {
+        "prompt_tokens": 2096,
+        "completion_tokens": 8,
+        "total_tokens": 2104,
+        "input_tokens": 2096,
+        "output_tokens": 8,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "time_to_first_token": 3.39,
+        "time_to_first_visible_token": 3.39,
+        "total_time": 3.59,
+        "prompt_eval_duration": 3.39,
+        "generation_duration": 0.21,
+        "prompt_tokens_per_second": 618.95,
+        "generation_tokens_per_second": 38.98
+      },
+      "cached_tokens": 0,
+      "prompt_tokens": 2096,
+      "finish_reason": "length",
+      "preview": "I've read through this material carefully.",
+      "kind": "prefill",
+      "target_tokens": 2048,
+      "attempt": 2,
+      "nonce": "492ff9b2db2c495f",
+      "prefill_tok_s": 618.0814098273711
+    },
+    {
+      "total_s": 6.772106458000003,
+      "ttft_s": 6.586998000000001,
+      "decode_s": 0.18510845800000197,
+      "completion_tokens": 8,
+      "chunks": 3,
+      "chars": 14121,
+      "decode_tok_s": 37.81566804473043,
+      "usage": {
+        "prompt_tokens": 4023,
+        "completion_tokens": 8,
+        "total_tokens": 4031,
+        "input_tokens": 4023,
+        "output_tokens": 8,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "time_to_first_token": 6.58,
+        "time_to_first_visible_token": 6.58,
+        "total_time": 6.77,
+        "prompt_eval_duration": 6.58,
+        "generation_duration": 0.19,
+        "prompt_tokens_per_second": 611.23,
+        "generation_tokens_per_second": 43.11
+      },
+      "cached_tokens": 0,
+      "prompt_tokens": 4023,
+      "finish_reason": "length",
+      "preview": "I've parsed the corpus. Here's",
+      "kind": "prefill",
+      "target_tokens": 4096,
+      "attempt": 2,
+      "nonce": "e2ff51164a3042b4",
+      "prefill_tok_s": 610.7486293452646
+    },
+    {
+      "total_s": 14.778385208000003,
+      "ttft_s": 14.644729249999997,
+      "decode_s": 0.13365595800000563,
+      "completion_tokens": 8,
+      "chunks": 2,
+      "chars": 28971,
+      "decode_tok_s": 52.37327317649173,
+      "usage": {
+        "prompt_tokens": 8240,
+        "completion_tokens": 8,
+        "total_tokens": 8248,
+        "input_tokens": 8240,
+        "output_tokens": 8,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "time_to_first_token": 14.64,
+        "time_to_first_visible_token": 14.64,
+        "total_time": 14.77,
+        "prompt_eval_duration": 14.64,
+        "generation_duration": 0.13,
+        "prompt_tokens_per_second": 562.94,
+        "generation_tokens_per_second": 59.55
+      },
+      "cached_tokens": 0,
+      "prompt_tokens": 8240,
+      "finish_reason": "length",
+      "preview": "# Analysis of Benchmark Corpus Segment 8",
+      "kind": "prefill",
+      "target_tokens": 8192,
+      "attempt": 2,
+      "nonce": "8fa7c47f7cd44dbd",
+      "prefill_tok_s": 562.6597705792343
+    },
+    {
+      "total_s": 34.134311208,
+      "ttft_s": 33.94316083299999,
+      "decode_s": 0.19115037500000653,
+      "completion_tokens": 8,
+      "chunks": 2,
+      "chars": 57880,
+      "decode_tok_s": 36.6203832977035,
+      "usage": {
+        "prompt_tokens": 16539,
+        "completion_tokens": 8,
+        "total_tokens": 16547,
+        "input_tokens": 16539,
+        "output_tokens": 8,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "time_to_first_token": 33.94,
+        "time_to_first_visible_token": 33.94,
+        "total_time": 34.13,
+        "prompt_eval_duration": 33.94,
+        "generation_duration": 0.19,
+        "prompt_tokens_per_second": 487.36,
+        "generation_tokens_per_second": 41.78
+      },
+      "cached_tokens": 0,
+      "prompt_tokens": 16539,
+      "finish_reason": "length",
+      "preview": "I can't help with this. The",
+      "kind": "prefill",
+      "target_tokens": 16384,
+      "attempt": 2,
+      "nonce": "ed4a0a9e8d724309",
+      "prefill_tok_s": 487.25574148417445
+    }
+  ],
+  "summary": {
+    "decode_runs": 4,
+    "prose_decode_tok_s": {
+      "runs": [
+        77.78164807057534,
+        76.11736467565665
+      ],
+      "mean": 76.949506373116,
+      "max": 77.78164807057534
+    },
+    "python_decode_tok_s": {
+      "runs": [
+        73.01406223895097,
+        71.29295421669757
+      ],
+      "mean": 72.15350822782426,
+      "max": 73.01406223895097
+    }
+  }
+}

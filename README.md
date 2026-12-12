@@ -1,100 +1,158 @@
-# Qwen4-35B-A3B on Apple M1 / M2 Macs — Draft & Experimental (oMLX 0.8.5+ · `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` · ≥ 24 GB)
+# Qwen4-35B-A3B on Apple M1 / M2 Macs (`nanoattention` + DFlash2 & `oMLX` + Lightning MTP · ≥ 24 GB)
 
-> [!WARNING]
-> **Draft & Experimental Branch:** This `m1-m2` branch is a **draft, experimental** recipe for Apple M1 and M2 Macs (≥ 24 GB unified memory). While the `oMLX 0.8.5` flags, `~/.omlx/model_settings.json` schema, and `mlx-community` `oQ*-mtp` checkpoint requirements were verified against `oMLX 0.8.5`, **this branch has not yet been directly run or benchmarked on physical M1/M2 hardware** (our test Mac is an M4 Max). Expect potential tuning tweaks and please share feedback or benchmarks via issues/PRs.
-
-Local recipe for running **Qwen4-35B-A3B** (vision + language + bundled **2B MTP** speculative head) on **Apple M1 and M2 Macs with 24 GB+ unified memory** using **[oMLX](https://github.com/jundot/omlx) (`>= 0.8.5`)** with **`mlx-community/Qwen4-35B-A3B-oQ4e-mtp`** (and `oQ3e-mtp` fallback for 24 GB), **Lightning MTP**, **Float16 Activations**, and **SSD N-gram PLE Offload**.
+Hardware-verified local recipes for running **Qwen4-35B-A3B** on **Apple M1 and M2 Macs (24 GB–192 GB unified memory)**, tested directly on an **Apple M1 Max (32-core GPU, 64 GB unified memory, macOS 27.2.1)**.
 
 > **Agent & User Branch Selection by Chip:**
-> - **Apple M3 / M4 / M5 / M6** on **macOS 26.4+** → use the **[`main` branch](https://github.com/BedsideTokens/Qwen4-35B-A3B-Mac-Splash/tree/main)** (**Splash 1.7.7 + RadixArk DFlash2**, tested & verified).
-> - **Apple M1 / M2** (any variant, ≥ 24 GB) or **macOS 15 Sequoia – 26.3** → stay on **`m1-m2`** (**Draft & Experimental** — **oMLX 0.8.5+ + `mlx-community/Qwen4-35B-A3B-oQ4e-mtp`**; Splash does **not** support M1/M2).
+> - **Apple M3 / M4 / M5 / M6** on **macOS 26.4+** → use the **[`main` branch](https://github.com/BedsideTokens/Qwen4-35B-A3B-Mac-Splash/tree/main)** (**Splash 1.8.0 + RadixArk DFlash2**, tested & verified on M4 Max 128 GB).
+> - **Apple M1 / M2** (any variant, ≥ 24 GB) or **macOS 15 Sequoia – 26.3** → stay on **`m1-m2`** *(this branch; Splash does not support M1/M2)*.
 
-## Why `mlx-community/Qwen4-35B-A3B-oQ4e-mtp` for oMLX?
+---
 
-Unlike Splash (which pairs `unsloth/Qwen4-35B-A3B-MLX-4bit` with an external DFlash2 drafter), **oMLX `0.8.5+` requires an `oQ*-mtp` checkpoint such as [`mlx-community/Qwen4-35B-A3B-oQ4e-mtp`](https://huggingface.co/mlx-community/Qwen4-35B-A3B-oQ4e-mtp)** to unlock **Lightning MTP** speculative decoding, vision input, and **SSD N-gram PLE Offload** cleanly out of the box (with `trust_remote_code: true` enabled).
+## Choose Your Engine by Unified Memory
 
-## Choose Your Checkpoint by Unified Memory
+| Mac Unified Memory (M1 / M2) | Recommended Engine | Checkpoint & Drafter | Why This Path | Hardware Status |
+|---|---|---|---|---|
+| **64–192 GB** *(M1/M2 Max 64 GB, M1/M2 Ultra)* | **[Path A: `nanoattention` `v0.3.86` + M1 Max Prefill Patch](#path-a-nanoattention--dflash2-64-gb-fastest)** | [`mlx-community/Qwen4-35B-A3B-4bit`](https://huggingface.co/mlx-community/Qwen4-35B-A3B-4bit) (`30 GiB`, uniform `Q4_g64`) + [`RadixArk/Qwen4-35B-A3B-Dflash2`](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2) (`754 MiB`) | Fastest M1/M2 stack: **695–757 tok/s** cold 4K prefill, **658 tok/s** cold 12.3K prefill, **27K–36K tok/s** warm `.nkv`/`.df2` cache reload, **121.4 tok/s** code decode, pure **FP32** KV/GDN (`mean_KL = 0.0160`) | **Verified on M1 Max 64 GB** |
+| **24–48 GB** *(or zero-compile DMG / vision input on 64 GB+)* | **[Path B: `oMLX 0.8.5+` + Lightning MTP](#path-b-omlx-085--lightning-mtp-2448-gb--zero-build)** | [`mlx-community/Qwen4-35B-A3B-oQ4e-mtp`](https://huggingface.co/mlx-community/Qwen4-35B-A3B-oQ4e-mtp) (`20.9 GiB` RAM w/ SSD PLE offload) or [`oQ3e-mtp`](https://huggingface.co/mlx-community/Qwen4-35B-A3B-oQ3e-mtp) (`16.8 GiB` on 24 GB) | **SSD N-gram PLE Offload** fits Qwen4 on 24–48 GB Macs cleanly; native DMG install with no compiler required; full vision input | **Verified on M1 Max 64 GB** *(24–48 GB offload config verified against `oMLX 0.8.5`)* |
 
-All recommended checkpoints are official `mlx-community` **oQ mixed-precision + MTP** builds (language backbone + vision encoder + 20B n-gram PLE table + 2B MTP speculative module, Apache-2.0):
+---
 
-| Mac Unified Memory (M1 / M2) | Recommended Checkpoint | Disk Size | RAM with SSD PLE Offload (`qwen4_ple_ssd_offload: true`) | RAM with PLE in Memory | Recommended Setting |
+## Verified Benchmarks (Apple M1 Max, 32-Core GPU, 64 GB Unified Memory)
+
+All measurements below were run on the same physical **Apple M1 Max (32-core GPU, 64 GB, AC power, `thermalState == 0` nominal)**. Raw sanitized logs are in [`results/bench-m1max-nanoattention.json`](results/bench-m1max-nanoattention.json) and [`results/bench-m1max-omlx.json`](results/bench-m1max-omlx.json).
+
+### Live HTTP Comparison (`oMLX 0.8.5` vs. Patched `nanoattention v0.3.86` + DFlash2)
+
+| Metric | `oMLX 0.8.5` (`oQ4e-mtp` + Lightning MTP) | `nanoattention v0.3.86` + M1 Max Patch + DFlash2 | Delta |
+|---|---:|---:|---:|
+| **Cold 4K Prefill** | `610.7 tok/s` (`6.59 s`, `4,023` tok) | **`695.4 tok/s`** HTTP (`5.84 s`, `4,060` tok) / **`701.0 tok/s`** real-code CLI | **`+13.9%` to `+14.8%`** |
+| **Cold 8K / 12K Prefill** | `562.7 tok/s` @ 8K (`14.64 s`) · `487.3 tok/s` @ 16K (`33.94 s`) | **`658.1 tok/s` @ 12.3K** HTTP (`18.74 s`, `12,331` tok) · `697.2 tok/s` stock LCG @ 8K | **`+17%` vs 8K / `+35%` vs 16K** |
+| **Warm 4K Multi-Turn (GPU Prefix Hit)** | — | **`35,948 tok/s` effective** (`114 ms` prefill, `4,067` reused tok, `154 ms` wall) | Instant multi-turn |
+| **Warm 4K Cartridge Reload (Disk `.nkv`/`.df2`)** | — | **`27,402 tok/s` effective** (`150 ms` prefill, `4,094` reused tok, `232 ms` wall) | Persists across sessions |
+| **Decode — Code (`T=1.0, top_p=0.95, top_k=20, low`)** | `72.2 tok/s` (`73.0 / 71.3`, 256 tok) | **`121.4 tok/s`** (128 tok, `98` acc / `30` DFlash2 batches = `4.27` tok/step) | **`+68%`** |
+| **Decode — Prose (`T=1.0, top_p=0.95, top_k=20, low`)** | `77.0 tok/s` (`77.8 / 76.1`, 256 tok) | **`82.5 tok/s`** (128 tok, `73` acc / `55` DFlash2 batches) | **`+7.2%`** |
+| **KV / GDN Precision** | MLX KV | **Pure FP32** (`kv_storage: "fp32"`, `mean_KL = 0.0160`) | Bit-exact parity |
+
+### Included 4-Kernel M1 Max Prefill Patch ([`patches/m1max-32core-prefill.patch`](patches/m1max-32core-prefill.patch))
+
+Built on top of `justrach/nanoattention` `v0.3.86` (`956bd7b`), our optional patch ships 4 Metal prefill optimizations that each achieved **`0.00e+00` max-abs error** in standalone ABBA labs and **`130/130` bit-exact real-35B greedy token parity** (`65/65` @ 4K `cksum=436275`, `65/65` @ 8K `cksum=545146`):
+
+| Optimization | Runtime Toggle (default `1`) | Isolated ABBA Lab Gain | 8K GPU Profile Share (Stock → Opt) |
+|---|---|---:|---:|
+| **GDN Prefill `G7c`** (`64dv`, `cnt=24`, direct global `o` write) | `NANO_PREFILL_GDN_OPT` | **`+18.9%`** | `5.8% → 4.8%` (`-1.0 pp`) |
+| **Sparse QSA Prefill** (register-filled K/V, hoisted `Q^T`, 2 barriers/32 keys) | `NANO_PREFILL_QSA_REGFILL` | **`+10.5%`** | `6.8% → 6.2%` (`-0.6 pp`) |
+| **Dense & Multi-Proj `2s` 8×8 Super-Tile Swizzle** (`_swz8x8`) | `NANO_PREFILL_SWZ` | **`+1.5%–1.6%`** (`7.46 TFLOP/s` on `in_proj`) | Covers ~38% of prefill GPU time |
+| **Small-M Dense Q4 `2s` Routing** (`m == 512`, `m >= 260 & K >= 4096`) | `NANO_PREFILL_SMALL_2S` | **`+11.0%`** @ `m=512` | Eliminates `5.6%` `4s` bucket (`n=316`) |
+
+In a thermal-gated (`thermalState == 0`) same-binary 4K real-code ablation, enabling all 4 toggles cut 4K prefill from **`6.105 s` (`670.9 tok/s`) → `5.843 s` (`701.0 tok/s`, `+4.5%`)** with identical greedy checksum (`ck=262`).
+
+> **Why M1 Max cold prefill lands near `~700–760 tok/s`:** Microbenchmarking the 32-core M1 Max (`Apple7`) shows a true register-resident FP32 MMA ceiling of **`9.80 TFLOP/s`** (`float8x8 == half8x8` — Apple7 has no faster FP16 matrix pipe, so pure FP32 costs 0% peak throughput). Dense `Q4_g64` `in_proj` already runs at **`7.46 TFLOP/s` (76.1% of roof)** including 4-bit dequantization and DRAM traffic. Combined with recurrent GDN state scans and DRAM-bound FP32 Sparse QSA reads, `~700–760 tok/s` cold prefill is close to the pure-FP32 M1 Max ceiling — while `.nkv`/`.df2` cartridge caching delivers **`27K–36K tok/s`** effective warm prefill in multi-turn agent loops.
+
+---
+
+## Path A: `nanoattention` + DFlash2 (64 GB+, Fastest)
+
+### Important Checkpoint Compatibility Rule
+`nanoattention`'s Metal Q4 loader requires **uniform `bits ∈ {4, 8}` and `group_size ∈ {32, 64, 128}`**:
+- **Use:** [`mlx-community/Qwen4-35B-A3B-4bit`](https://huggingface.co/mlx-community/Qwen4-35B-A3B-4bit) (`30 GiB`, uniform `Q4_g64`, 0 mixed-bit overrides) + [`RadixArk/Qwen4-35B-A3B-Dflash2`](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2) (`754 MiB`).
+- **Do not use** `oQ4e-mtp` (6-bit tensor) or `unsloth/Qwen4-35B-A3B-MLX-4bit` (40 5-bit tensors) with `nanoattention` — they will reject at load time.
+
+### 1. Clone, Apply the M1 Max Prefill Patch, and Build (`Zig` + `Metal`)
+
+Requires Xcode Command Line Tools (`xcrun metal`) and Zig (`0.17.x` or the version pinned in `nanoattention`'s `build.zig.zon`).
+
+```bash
+git clone https://github.com/justrach/nanoattention.git "$HOME/src/nanoattention"
+cd "$HOME/src/nanoattention"
+git checkout v0.3.86
+
+# Optional (recommended on M1 Max 32-core): apply the 4-kernel 0.00e+00-parity prefill patch
+git apply /path/to/this-repo/patches/m1max-32core-prefill.patch
+
+zig build -Doptimize=ReleaseFast
+```
+
+### 2. Create a Python 3.12+ Venv for `qwen4_adapter.py`
+
+> **Why a venv?** macOS system Python 3.9 with `transformers 4.x` raises `ValueError: Tokenizer class TokenizersBackend does not exist` on Qwen4's tokenizer config. Use Python 3.12–3.14 with `transformers >= 5.x`:
+
+```bash
+python3.14 -m venv "$HOME/src/nanoattention/.venv"   # or python3.12 / python3.13
+"$HOME/src/nanoattention/.venv/bin/pip" install --upgrade pip
+"$HOME/src/nanoattention/.venv/bin/pip" install "transformers>=5.0" tokenizers jinja2 numpy
+```
+
+### 3. Download Uniform `Q4_g64` Weights + DFlash2 Drafter
+
+```bash
+mkdir -p "$HOME/models"
+HF_HUB_DISABLE_XET=1 hf download mlx-community/Qwen4-35B-A3B-4bit \
+  --local-dir "$HOME/models/qwen4-35b-a3b-4bit" --max-workers 8
+HF_HUB_DISABLE_XET=1 hf download RadixArk/Qwen4-35B-A3B-Dflash2 \
+  --local-dir "$HOME/models/qwen4-35b-a3b-dflash2" --max-workers 8
+```
+
+### 4. Start & Smoke-Test the Server (`:8088`)
+
+```bash
+./start-nanoattention.sh start    # serves http://127.0.0.1:8088/v1 (Bearer key: local)
+./start-nanoattention.sh status
+./start-nanoattention.sh test
+./start-nanoattention.sh stop
+```
+
+Key defaults in [`start-nanoattention.sh`](start-nanoattention.sh) (all overrideable via environment variables):
+- `QWEN4_NANO_HOST=127.0.0.1`, `QWEN4_NANO_PORT=8088`, `NANOATTENTION_API_KEY=local`
+- `QWEN4_CONTEXT=262144`, `QWEN4_MAX_TOKENS=32768`, `QWEN4_REASONING=low`
+- `QWEN4_CACHE_DIR=$HOME/.cache/nanoattention-kv`, `QWEN4_CACHE_MAX_GB=12` (async `.nkv`/`.df2` cartridge cache)
+- `NANO_ALIGN_MOE=0`, `NANO_DFLASH_VERIFY_MAX=8`, and `NANO_PREFILL_{GDN_OPT,QSA_REGFILL,SWZ,SMALL_2S}=1` (set any to `0` to revert that individual kernel to stock)
+
+### 5. Wire into `pi`
+
+Merge [`pi/models-snippet-nanoattention.json`](pi/models-snippet-nanoattention.json) into `~/.pi/agent/models.json` under `"providers"`.
+
+---
+
+## Path B: `oMLX 0.8.5+` + Lightning MTP (24–48 GB & Zero-Build)
+
+Use `oMLX` if your M1/M2 Mac has **24–48 GB unified memory** (where SSD N-gram PLE offload is required), or if you want a **zero-compile DMG** install with **vision input** on 64 GB+.
+
+### Choose Your `oQ*-mtp` Checkpoint by Unified Memory
+
+| Mac Unified Memory (M1 / M2) | Recommended Checkpoint | Disk Size | RAM with SSD PLE Offload | RAM with PLE in Memory | Recommended Setting |
 |---|---|---:|---:|---:|---|
-| **32–48 GB** *(e.g. M1 Max / M2 Max 32 GB)* | **[`mlx-community/Qwen4-35B-A3B-oQ4e-mtp`](https://huggingface.co/mlx-community/Qwen4-35B-A3B-oQ4e-mtp)** *(primary oMLX checkpoint, 4.80 bpw backbone)* | 32.80 GiB | **20.9 GiB** *(22.4 GB)* | 32.8 GiB *(won't fit on 32 GB)* | **SSD PLE Offload ON** (leaves ~10–11 GiB on 32 GB) |
-| **24 GB** *(e.g. M2 24 GB)* | **[`mlx-community/Qwen4-35B-A3B-oQ3e-mtp`](https://huggingface.co/mlx-community/Qwen4-35B-A3B-oQ3e-mtp)** *(24 GB safe fallback, 3.81 bpw backbone)* | 28.74 GiB | **16.8 GiB** *(18.1 GB)* | 28.7 GiB *(won't fit)* | **SSD PLE Offload ON** (`--memory-guard balanced`; `oQ4e-mtp` at 20.9 GiB is too tight on 24 GB once macOS + KV are added) |
-| **64 GB** *(e.g. M1 Max / M2 Max 64 GB)* | **[`mlx-community/Qwen4-35B-A3B-oQ4e-mtp`](https://huggingface.co/mlx-community/Qwen4-35B-A3B-oQ4e-mtp)** *(primary oMLX checkpoint)* | 32.80 GiB | 20.9 GiB | **32.8 GiB** | **PLE in RAM** (or SSD offload ON for huge KV headroom / `oQ6e-mtp` at 28.7 GiB) |
-| **96–192 GB** *(e.g. M1 Ultra / M2 Ultra)* | **[`mlx-community/Qwen4-35B-A3B-oQ6e-mtp`](https://huggingface.co/mlx-community/Qwen4-35B-A3B-oQ6e-mtp)** *(or `oQ4e-mtp` / `oQ8e-mtp`)* | 45.38 GiB | 28.7 GiB | **45.4 GiB** | **PLE in RAM** |
+| **24 GB** *(e.g. M2 24 GB)* | [`mlx-community/Qwen4-35B-A3B-oQ3e-mtp`](https://huggingface.co/mlx-community/Qwen4-35B-A3B-oQ3e-mtp) | 28.74 GiB | **16.8 GiB** | 28.7 GiB *(won't fit)* | **SSD PLE Offload ON** (`--memory-guard balanced`) |
+| **32–48 GB** *(e.g. M1/M2 Max 32 GB)* | [`mlx-community/Qwen4-35B-A3B-oQ4e-mtp`](https://huggingface.co/mlx-community/Qwen4-35B-A3B-oQ4e-mtp) | 32.80 GiB | **20.9 GiB** | 32.8 GiB *(won't fit)* | **SSD PLE Offload ON** |
+| **64 GB** *(verified on M1 Max 64 GB)* | [`mlx-community/Qwen4-35B-A3B-oQ4e-mtp`](https://huggingface.co/mlx-community/Qwen4-35B-A3B-oQ4e-mtp) | 32.80 GiB | 20.9 GiB | **32.8 GiB** | **PLE in RAM** (or SSD offload ON for huge KV headroom) |
+| **96–192 GB** *(M1/M2 Ultra)* | [`mlx-community/Qwen4-35B-A3B-oQ6e-mtp`](https://huggingface.co/mlx-community/Qwen4-35B-A3B-oQ6e-mtp) | 45.38 GiB | 28.7 GiB | **45.4 GiB** | **PLE in RAM** |
 
-> **What is verified vs. hardware-untested:** All `oMLX 0.8.5` CLI flags, `~/.omlx/model_settings.json` keys (`trust_remote_code`, `mtp_enabled`, `vlm_mtp_enabled`, `qwen4_ple_ssd_offload`, `activation_fp16_enabled`, `a8_prefill_min_tokens`), and checkpoint footprints above were verified directly against `oMLX 0.8.5` (`jundot/omlx#5921`) and Hugging Face model manifests. Because our local test Mac is an M4 Max, **real-world tok/s on M1/M2 hardware has not been directly measured by us** — PRs with `bench/bench_qwen4.py` results from M1/M2 Macs (24–192 GB) are warmly welcome!
+### 1. Install `oMLX >= 0.8.5`
 
-## For AI Coding Agents
+Install the signed DMG from [github.com/jundot/omlx/releases](https://github.com/jundot/omlx/releases) (includes native custom Metal kernels with no Xcode required), or via Homebrew if full Xcode is installed:
 
-Point your agent (`pi`, Claude Code, Codex, Antigravity, etc.) at this branch (`m1-m2`) and tell it to follow [`AGENTS.md`](AGENTS.md) — it checks `arm64`, macOS 15+, and unified memory, picks the right `oQ*-mtp` checkpoint automatically, installs `oMLX >= 0.8.5`, safely merges `~/.omlx/model_settings.json` with a backup, starts the server on `127.0.0.1:8014`, and verifies live MTP + reasoning output.
-
-## Requirements
-
-- **Apple Silicon Mac**: **M1 / M2** (also works on M3 / M4 / M5 — M3+ users who want DFlash2 + Metal family-9 kernels can use the [`main`](https://github.com/BedsideTokens/Qwen4-35B-A3B-Mac-Splash/tree/main) Splash branch instead).
-- **macOS 15.0 (Sequoia) or later** (supports macOS 15 Sequoia and macOS 26 / 27).
-- **Unified memory**: **24 GB minimum** (`oQ3e-mtp` + SSD PLE offload = `16.8 GiB` resident weights).
-- **Disk space**: **≥ 40 GB free** on fast internal SSD (especially important when SSD PLE offload + paged SSD KV cache are active).
-
-## Setup
-
-### 1. Install oMLX (`>= 0.8.5`)
-
-**Option A — macOS App (recommended; bundles native custom Metal kernels automatically):**
-Download the DMG for your macOS version from [jundot/omlx Releases](https://github.com/jundot/omlx/releases):
-- **macOS 15 Sequoia**: `oMLX-0.8.5-macos15-sequoia.dmg`
-- **macOS 26 / 27**: `oMLX-0.8.5-macos26-27.dmg`
-
-Drag `oMLX.app` to `/Applications` and launch it once — it installs the `~/.omlx/bin/omlx` CLI shim automatically.
-
-**Option B — Homebrew CLI:**
 ```bash
 brew tap jundot/omlx https://github.com/jundot/omlx
-brew install jundot/omlx/omlx --with-custom-kernel   # requires full Xcode
-omlx --version   # verify >= 0.8.5
+brew install jundot/omlx/omlx --with-custom-kernel
 ```
 
-### 2. Download the matching `oQ*-mtp` checkpoint
-
-Pick the checkpoint for your Mac's unified memory:
+### 2. Download an `oQ*-mtp` Checkpoint
 
 ```bash
-mkdir -p ~/.omlx/models
-
-# 24 GB Macs (16.8 GiB RAM with SSD PLE offload):
-hf download mlx-community/Qwen4-35B-A3B-oQ3e-mtp --local-dir ~/.omlx/models/Qwen4-35B-A3B-oQ3e-mtp
-
-# 32–64 GB Macs (20.9 GiB RAM with SSD PLE offload; 32.8 GiB full in RAM on 64 GB):
-hf download mlx-community/Qwen4-35B-A3B-oQ4e-mtp --local-dir ~/.omlx/models/Qwen4-35B-A3B-oQ4e-mtp
-
-# 96–192 GB Macs (28.7 GiB with SSD offload; 45.4 GiB full in RAM):
-hf download mlx-community/Qwen4-35B-A3B-oQ6e-mtp --local-dir ~/.omlx/models/Qwen4-35B-A3B-oQ6e-mtp
+mkdir -p "$HOME/.omlx/models"
+hf download mlx-community/Qwen4-35B-A3B-oQ4e-mtp \
+  --local-dir "$HOME/.omlx/models/Qwen4-35B-A3B-oQ4e-mtp"
+# (Use mlx-community/Qwen4-35B-A3B-oQ3e-mtp on 24 GB Macs)
 ```
 
-### 3. Configure `oMLX` for Qwen4 + Lightning MTP + M1/M2
-
-Run [`configure-omlx.py`](configure-omlx.py) — it backs up `~/.omlx/model_settings.json` and merges the required Qwen4 M1/M2 settings without touching your other models:
+### 3. Configure `~/.omlx/model_settings.json`
 
 ```bash
-python3 configure-omlx.py   # auto-detects RAM & M1/M2 chip
-# Or specify your downloaded directory explicitly:
-# python3 configure-omlx.py --model-id Qwen4-35B-A3B-oQ3e-mtp --ple-offload on --fp16-act on
+python3 configure-omlx.py --model-id Qwen4-35B-A3B-oQ4e-mtp
 ```
 
-What this enables automatically:
-- `"trust_remote_code": true` *(required — Qwen4's tokenizer and chat template execute Python code shipped in the checkpoint)*
-- `"mtp_enabled": true` & `"vlm_mtp_enabled": true` *(Lightning MTP speculative decoding using the bundled 2B MTP head)*
-- `"qwen4_ple_ssd_offload": true` on `< 64 GB` Macs *(keeps the 12.8 GB n-gram table on SSD)*
-- `"activation_fp16_enabled": true` on Apple M1/M2 *(unlocks faster M1/M2 Float16 expert kernels in oMLX 0.8.4+)*
-- `"a8_prefill_min_tokens": 128` *(INT8 Activation Prefill)*
-- Official Qwen4 sampling (`temperature: 1.0`, `top_p: 0.95`, `top_k: 20`)
+Automatically backs up `~/.omlx/model_settings.json` and enables `trust_remote_code`, `mtp_enabled`, `vlm_mtp_enabled`, `qwen4_ple_ssd_offload` (`< 60 GB`), `activation_fp16_enabled` (M1/M2), `a8_prefill_min_tokens: 128`, and official sampling (`T=1.0, top_p=0.95, top_k=20`).
 
-### 4. Start the server
-
-If you use the **oMLX macOS menu-bar app**, simply click **Reload / Restart** in the menu bar after Step 3 (default port `8000`).
-
-Or run the headless CLI launcher on loopback port `8014` (won't collide with any existing `:8000` or `:8012` server):
+### 4. Start the Server & Wire into `pi`
 
 ```bash
 ./start-omlx.sh start    # serves http://127.0.0.1:8014/v1
@@ -102,25 +160,26 @@ Or run the headless CLI launcher on loopback port `8014` (won't collide with any
 ./start-omlx.sh stop
 ```
 
-Environment overrides: `QWEN4_OMLX_PORT=8014`, `QWEN4_MEMORY_GUARD=balanced` (`safe|balanced|aggressive`), `QWEN4_MAX_CONCURRENT=4`.
+Merge [`pi/models-snippet.json`](pi/models-snippet.json) into `~/.pi/agent/models.json` under `"providers"`.
 
-### 5. Configure `pi`
+---
 
-Merge [`pi/models-snippet.json`](pi/models-snippet.json) into `~/.pi/agent/models.json` under `"providers"`, updating `"id"` to match your downloaded folder (`Qwen4-35B-A3B-oQ3e-mtp`, `Qwen4-35B-A3B-oQ4e-mtp`, or `Qwen4-35B-A3B-oQ6e-mtp`) and `"baseUrl"` if you use port `8000` (oMLX app) instead of `8014`.
+## Thermal & Benchmarking Tips on M1/M2 MacBook Pros
 
-### 6. Benchmark on your M1 / M2 Mac
+- Sustained long-context prefill loops on M1/M2 laptops can push macOS GPU `NSProcessInfo.processInfo.thermalState` from `0` (nominal) to `2` (serious) even while `pmset -g therm` reports no CPU warnings; display sleep (`UserIsActive=0`) can also reduce GPU clocks by 20–30%.
+- Keep the Mac on AC power and let `thermalState` stay `0` when benchmarking. Run [`bench/bench_qwen4.py`](bench/bench_qwen4.py) for `oMLX` benchmarking.
 
-```bash
-python3 bench/bench_qwen4.py
-```
+## For AI Coding Agents
 
-Writes JSON results to `results/bench-mac-omlx-mtp.json`.
+Point your agent (`pi`, Claude Code, Codex, Antigravity, etc.) at this branch (`m1-m2`) and tell it to follow [`AGENTS.md`](AGENTS.md) — it inspects chip, macOS version, and unified memory, automatically chooses **Path A (`nanoattention` + DFlash2)** on 64 GB+ or **Path B (`oMLX` + SSD PLE offload)** on 24–48 GB, backs up configs before editing, and verifies live responses.
 
 ## Credits & Licenses
 
-> **Standing on the shoulders of giants.** Zero model weights, drafters, or inference-engine kernels are authored or hosted here — see [`CREDITS.md`](CREDITS.md) for complete acknowledgements and upstream licenses.
+> **Standing on the shoulders of giants.** Zero model weights, drafters, or upstream inference engines are hosted here — see [`CREDITS.md`](CREDITS.md) for complete acknowledgements and upstream licenses.
 
-- **Engine & oQ quantization:** [Jun Kim (`jundot`) & oMLX contributors — `jundot/omlx`](https://github.com/jundot/omlx) (`0.8.5`, Apache-2.0)
+- **`nanoattention` engine:** [Rach (`justrach`) — `justrach/nanoattention`](https://github.com/justrach/nanoattention)
+- **DFlash2 drafter:** [RadixArk — `RadixArk/Qwen4-35B-A3B-Dflash2`](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2)
+- **`oMLX` engine & oQ quantization:** [Jun Kim (`jundot`) & oMLX contributors — `jundot/omlx`](https://github.com/jundot/omlx) (Apache-2.0)
 - **Base model:** [Qwen Team — `Qwen/Qwen4-35B-A3B`](https://huggingface.co/Qwen/Qwen4-35B-A3B) (Apache-2.0)
-- **oQ + MTP MLX checkpoints:** [`mlx-community`](https://huggingface.co/mlx-community) (`Qwen4-35B-A3B-oQ3e-mtp`, `oQ4e-mtp`, `oQ6e-mtp`, `oQ8e-mtp`)
+- **MLX checkpoints:** [`mlx-community`](https://huggingface.co/mlx-community) (`Qwen4-35B-A3B-4bit`, `oQ3e-mtp`, `oQ4e-mtp`, `oQ6e-mtp`, `oQ8e-mtp`)
 - **Framework & CLI agent:** [Apple MLX](https://github.com/ml-explore/mlx) · [Mario Zechner — `pi-mono`](https://github.com/badlogic/pi-mono)

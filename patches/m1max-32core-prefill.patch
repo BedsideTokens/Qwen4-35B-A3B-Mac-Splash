@@ -1,0 +1,585 @@
+diff --git a/src/mega/bench.zig b/src/mega/bench.zig
+index 20501fa..c93df2c 100644
+--- a/src/mega/bench.zig
++++ b/src/mega/bench.zig
+@@ -22,6 +22,9 @@ pub const Input = struct {
+     /// report, printed at exit) before the last repeat's decode, so the report
+     /// covers decode forwards only. Attribution only; it perturbs timing.
+     profile_decode: bool = false,
++    /// Attribution only: profile the last repeat's *prefill* and print one
++    /// FLINT_PROFILE line at the end of prefill. Perturbs timing; never on by default.
++    profile_prefill: bool = false,
+     /// decode climb 2: print, on stderr, the last repeat's decode time per token
+     /// split into host encoding, finish-to-completion wait, command GPU time and
+     /// the rest (read-back and loop), as one JSON line.
+@@ -99,6 +102,10 @@ pub fn runWithDraft(engine: *exec.Engine, a: std.mem.Allocator, input: Input, kn
+         prefill_forwards = 0;
+         decode_dispatches = 0;
+         const t0 = try io.now();
++        // Requires an idle context: reset() above has drained it, and every forward ends
++        // in a finish, so this is the one safe point. endProfile below closes the range
++        // before any decode dispatch can be attributed to prefill.
++        if (input.profile_prefill and rep == input.repeats) try engine.ctx.beginProfile();
+         var last_row: u32 = 0;
+         if (draft) |d| {
+             const pf = try d.prefill(engine, prompt);
+@@ -117,6 +124,7 @@ pub fn runWithDraft(engine: *exec.Engine, a: std.mem.Allocator, input: Input, kn
+             }
+             last_row = engine.out_end - 1;
+         }
++        if (input.profile_prefill) try engine.ctx.endProfile();
+         predictions[0] = try engine.next(last_row);
+         var sum: u64 = predictions[0];
+         if (input.profile_decode and rep == input.repeats) try engine.ctx.beginProfile();
+diff --git a/src/mega/exec.zig b/src/mega/exec.zig
+index 20dfefd..24a092a 100644
+--- a/src/mega/exec.zig
++++ b/src/mega/exec.zig
+@@ -284,6 +284,12 @@ pub const Engine = struct {
+     m1_sh_already_combined: bool = false,
+     m1_skip_shared_gate_add: bool = false,
+     m1_skip_gdn_norm_gate: bool = false,
++    /// Threads per threadgroup for the wide (m > 512) dense Q4 prefill GEMM on M1:
++    /// 64 = stock 64x32_bk64 (2 SIMDs), 128 = 64x32_bk64_4s (4 SIMDs). Measured on a
++    /// 32-GPU-core M1 Max at rows=2048 (bench-m1max/wave1_microbench_and_build.md):
++    /// 64 wins by 18% at 12288x2048 and by 19% at 2048x4096, so 64 is the default and
++    /// `NANO_PREFILL_WIDE_TG=128` is the A/B arm.
++    prefill_wide_tg: u32 = 64,
+     /// True on Apple M1 (non-Ultra) GPUs (or when `NANO_M1_TUNED=1`); gates M1-specific low-TG prefill/verify kernels
+     /// while keeping universal T=1 decode fusions and determinism fixes active on all Apple Silicon GPUs.
+     m1_tuned: bool = false,
+@@ -1662,6 +1668,11 @@ pub const Engine = struct {
+             break :blk std.mem.indexOf(u8, dev, "M1") != null and !wide_gpu;
+         };
+         const qsa_merge_fast: bool = if (std.c.getenv("NANO_QSA_MERGE_FAST")) |v| v[0] != '0' else true;
++        // 64 (default, measured fastest) or 128: instant A/B of the wide dense prefill kernel.
++        const prefill_wide_tg: u32 = if (std.c.getenv("NANO_PREFILL_WIDE_TG")) |v|
++            (std.fmt.parseInt(u32, std.mem.trim(u8, std.mem.span(v), " \t"), 10) catch 64)
++        else
++            64;
+         const hc_norm_512: bool = if (std.c.getenv("NANO_HC_NORM_512")) |v| v[0] != '0' else true;
+         const moe_b24_dspark: bool = if (std.c.getenv("NANO_MOE_B24_DSPARK")) |v| v[0] != '0' else true;
+         const moe_b28_dspark: bool = if (std.c.getenv("NANO_MOE_B28_DSPARK")) |v| v[0] != '0' else true;
+@@ -1677,6 +1688,7 @@ pub const Engine = struct {
+             .batch = batch,
+             .context = context,
+             .m1_tuned = m1_tuned,
++            .prefill_wide_tg = prefill_wide_tg,
+             .qsa_merge_fast = qsa_merge_fast,
+             .hc_norm_512 = hc_norm_512,
+             .moe_b24_dspark = moe_b24_dspark,
+@@ -3762,6 +3774,35 @@ pub const Engine = struct {
+         } else try gpu.dispatch(self.ctx, kernel, buffers, p, @as(usize, p.rows) * count, 256);
+     }
+ 
++    /// [M1-tuned wave24] Dense Q4 64x32 `2s` kernel for the wide prefill path, with the Wave 2 V2
++    /// 2D super-tile swizzle. `NANO_PREFILL_SWZ=0` restores the stock tile order (instant A/B).
++    fn m1Prefill2sKernel(self: *const Engine) [:0]const u8 {
++        _ = self;
++        const swz = if (std.c.getenv("NANO_PREFILL_SWZ")) |v| v[0] != '0' else true;
++        return if (swz) "mk_m1_q4_g64_prefill_64x32_bk64_f16f32_al16_swz8x8" else "mk_m1_q4_g64_prefill_64x32_bk64_f16f32_al16";
++    }
++
++    /// [M1-tuned wave24] Multi-projection dense Q4 64x32 `2s` kernel with the same swizzle.
++    /// `NANO_PREFILL_SWZ=0` restores the stock tile order.
++    fn m1PrefillMulti2sKernel(self: *const Engine) [:0]const u8 {
++        _ = self;
++        const swz = if (std.c.getenv("NANO_PREFILL_SWZ")) |v| v[0] != '0' else true;
++        return if (swz) "mk_m1_q4_g64_prefill_multi_64x32_bk64_f16f32_al16_swz8x8" else "mk_m1_q4_g64_prefill_multi_64x32_bk64_f16f32_al16";
++    }
++
++    /// [M1-tuned wave24] `p.m <= 512` dense Q4 routing (Wave 2 D1): the 64-thread `2s` kernel wins
++    /// on `m == 512` (+11.0%) and on `m >= 260` with `K >= 4096` (+1.6%), while `4s` (128 thr) wins
++    /// the smaller shapes (e.g. m=256, K=2048), so those keep it. `NANO_PREFILL_SMALL_2S=0`
++    /// restores the stock routing.
++    fn m1PrefillSmall2s(self: *const Engine, rows: u32, m: u32, n: u32) bool {
++        if (!self.m1_tuned) return false;
++        if (rows < 512) return false;
++        if (std.c.getenv("NANO_PREFILL_SMALL_2S")) |v| {
++            if (v[0] == '0') return false;
++        }
++        return m >= 512 or (m >= 260 and n >= 4096);
++    }
++
+     /// The reference schedule: exactly one dispatch per op.
+     fn encode(self: *Engine, op: ir.Op, row0: u32, rows: u32) !void {
+         return self.encodeRound(op, row0, rows, false);
+@@ -4018,11 +4059,17 @@ pub const Engine = struct {
+                             p.n % 64 == 0 and p.w % 16 == 0 and p.s % 2 == 0 and p.b % 2 == 0)
+                         {
+                             const tgs = ((@as(usize, p.m) + 31) / 32) * ((@as(usize, rows) + 63) / 64);
+-                            if (p.m <= 512) {
++                            if (p.m <= 512 and self.m1PrefillSmall2s(rows, p.m, p.n)) {
++                                const k: [:0]const u8 = if (self.m1_tuned) self.m1Prefill2sKernel() else "mk_q4_g64_prefill_64x32_bk64_f16f32_al16";
++                                try gpu.dispatch(self.ctx, k, &.{ qb[0], qb[1], qb[2], self.arena }, &p, tgs * 64, 64);
++                            } else if (p.m <= 512) {
++                                const k: [:0]const u8 = if (self.m1_tuned) "mk_m1_q4_g64_prefill_64x32_bk64_4s_f16f32_al16" else "mk_q4_g64_prefill_64x32_bk64_4s_f16f32_al16";
++                                try gpu.dispatch(self.ctx, k, &.{ qb[0], qb[1], qb[2], self.arena }, &p, tgs * 128, 128);
++                            } else if (self.prefill_wide_tg == 128) {
+                                 const k: [:0]const u8 = if (self.m1_tuned) "mk_m1_q4_g64_prefill_64x32_bk64_4s_f16f32_al16" else "mk_q4_g64_prefill_64x32_bk64_4s_f16f32_al16";
+                                 try gpu.dispatch(self.ctx, k, &.{ qb[0], qb[1], qb[2], self.arena }, &p, tgs * 128, 128);
+                             } else {
+-                                const k: [:0]const u8 = if (self.m1_tuned) "mk_m1_q4_g64_prefill_64x32_bk64_f16f32_al16" else "mk_q4_g64_prefill_64x32_bk64_f16f32_al16";
++                                const k: [:0]const u8 = if (self.m1_tuned) self.m1Prefill2sKernel() else "mk_q4_g64_prefill_64x32_bk64_f16f32_al16";
+                                 try gpu.dispatch(self.ctx, k, &.{ qb[0], qb[1], qb[2], self.arena }, &p, tgs * 64, 64);
+                             }
+                         } else {
+@@ -4044,11 +4091,17 @@ pub const Engine = struct {
+                     p.n % 64 == 0 and p.x % 2 == 0 and p.xs % 2 == 0 and p.w % 16 == 0 and p.s % 2 == 0 and p.b % 2 == 0)
+                 {
+                     const tgs = ((@as(usize, p.m) + 31) / 32) * ((@as(usize, rows) + 63) / 64);
+-                    if (p.m <= 512) {
++                    if (p.m <= 512 and self.m1PrefillSmall2s(rows, p.m, p.n)) {
++                        const k: [:0]const u8 = if (self.m1_tuned) self.m1Prefill2sKernel() else "mk_q4_g64_prefill_64x32_bk64_f16f32_al16";
++                        try gpu.dispatch(self.ctx, k, &.{ qb[0], qb[1], qb[2], self.arena }, &p, tgs * 64, 64);
++                    } else if (p.m <= 512) {
++                        const k: [:0]const u8 = if (self.m1_tuned) "mk_m1_q4_g64_prefill_64x32_bk64_4s_f16f32_al16" else "mk_q4_g64_prefill_64x32_bk64_4s_f16f32_al16";
++                        try gpu.dispatch(self.ctx, k, &.{ qb[0], qb[1], qb[2], self.arena }, &p, tgs * 128, 128);
++                    } else if (self.prefill_wide_tg == 128) {
+                         const k: [:0]const u8 = if (self.m1_tuned) "mk_m1_q4_g64_prefill_64x32_bk64_4s_f16f32_al16" else "mk_q4_g64_prefill_64x32_bk64_4s_f16f32_al16";
+                         try gpu.dispatch(self.ctx, k, &.{ qb[0], qb[1], qb[2], self.arena }, &p, tgs * 128, 128);
+                     } else {
+-                        const k: [:0]const u8 = if (self.m1_tuned) "mk_m1_q4_g64_prefill_64x32_bk64_f16f32_al16" else "mk_q4_g64_prefill_64x32_bk64_f16f32_al16";
++                        const k: [:0]const u8 = if (self.m1_tuned) self.m1Prefill2sKernel() else "mk_q4_g64_prefill_64x32_bk64_f16f32_al16";
+                         try gpu.dispatch(self.ctx, k, &.{ qb[0], qb[1], qb[2], self.arena }, &p, tgs * 64, 64);
+                     }
+                     self.x2Written(l.out);
+@@ -4915,8 +4968,16 @@ pub const Engine = struct {
+                     try gpu.dispatch(self.ctx, "mk_m1_gdn_decode_d128_r4", &.{ a_log.buffer, dt_bias.buffer, self.arena, self.caches[g.state].? }, &p, gdn_threads, @min(gdn_threads, 64));
+                 } else if (!metal.is_cuda and rows >= 16 and g.k_head_dim == 128 and g.v_head_dim == 128 and p.x % 4 == 0 and p.xs % 4 == 0) {
+                     if (self.m1_tuned) {
+-                        const prefill_tgs = @as(usize, g.v_heads) * (g.v_head_dim / 32);
+-                        try gpu.dispatch(self.ctx, "mk_m1_gdn_prefill_c8_8s_4dv", &.{ a_log.buffer, dt_bias.buffer, self.arena, self.caches[g.state].? }, &p, prefill_tgs * 256, 256);
++                        // [M1-tuned wave24] GDN prefill G7c: 8 SIMD x 64 dv per TG (2 TGs per head),
++                        // 24 rows per block, output written straight to the arena. Bit-exact vs
++                        // mk_m1_gdn_prefill_c8_8s_4dv (0.00e+00 on `o` and on the final state), +18.9%.
++                        const gdn_opt = if (std.c.getenv("NANO_PREFILL_GDN_OPT")) |v| v[0] != '0' else true;
++                        if (gdn_opt and rows >= 24) {
++                            try gpu.dispatch(self.ctx, "mk_m1_gdn_prefill_c24_8s_64dv_diro", &.{ a_log.buffer, dt_bias.buffer, self.arena, self.caches[g.state].? }, &p, @as(usize, g.v_heads) * 2 * 256, 256);
++                        } else {
++                            const prefill_tgs = @as(usize, g.v_heads) * (g.v_head_dim / 32);
++                            try gpu.dispatch(self.ctx, "mk_m1_gdn_prefill_c8_8s_4dv", &.{ a_log.buffer, dt_bias.buffer, self.arena, self.caches[g.state].? }, &p, prefill_tgs * 256, 256);
++                        }
+                     } else {
+                         const prefill_tgs = @as(usize, g.v_heads) * (g.v_head_dim / 16);
+                         try gpu.dispatch(self.ctx, "mk_gated_delta_net_prefill_c8_4dv", &.{ a_log.buffer, dt_bias.buffer, self.arena, self.caches[g.state].? }, &p, prefill_tgs * 128, 128);
+@@ -6259,7 +6320,12 @@ pub const Engine = struct {
+         if (rows > 8 and a.heads == 8 * a.kv_heads and a.dim == 256 and a.compress_ratio == 4 and
+             inv.off % 4 == 0 and inv.stride % 4 == 0 and ov.off % 4 == 0 and ov.stride % 4 == 0)
+         {
+-            try gpu.dispatch(self.ctx, "mk_qsa_attn_sparse_prefill_4s_mma", &.{
++            // [M1-tuned wave24] QSA sparse prefill register-fill: same buffers, params, grid and
++            // group size as the stock `4s` MMA kernel, bit-identical to it (0.00e+00), ~+10% from
++            // feeding K/V straight into the MMA fragments (no TG staging).
++            const qsa_regfill = if (std.c.getenv("NANO_PREFILL_QSA_REGFILL")) |v| v[0] != '0' else true;
++            const qsa_k: [:0]const u8 = if (self.m1_tuned and qsa_regfill) "mk_m1_qsa_attn_sparse_prefill_4s_regfill_hq" else "mk_qsa_attn_sparse_prefill_4s_mma";
++            try gpu.dispatch(self.ctx, qsa_k, &.{
+                 self.arena,
+                 qq,
+                 self.caches[a.k_cache].?,
+@@ -9741,7 +9807,7 @@ fn encodeQ4Mlx2Multi(self: *Engine, lin: []const ir.Op, done: *[4]bool, row0: u3
+     if (all_fast_al16) {
+         try gpu.dispatch(self.ctx, "mk_q4_g64_prefill_multi_32x16_bk64_fp32_al16", &.{ buf.?, self.arena }, &x, tgs_32 * 64, 64);
+     } else if (all_long_f16_al16) {
+-        const k_pm: [:0]const u8 = if (self.m1_tuned) "mk_m1_q4_g64_prefill_multi_64x32_bk64_f16f32_al16" else "mk_q4_g64_prefill_multi_64x32_bk64_f16f32_al16";
++        const k_pm: [:0]const u8 = if (self.m1_tuned) self.m1PrefillMulti2sKernel() else "mk_q4_g64_prefill_multi_64x32_bk64_f16f32_al16";
+         try gpu.dispatch(self.ctx, k_pm, &.{ buf.?, self.arena }, &x, tgs_64 * 64, 64);
+     } else {
+         try gpu.dispatch(self.ctx, "mk_mlx2_multi_bf16_g64", &.{ buf.?, self.arena }, &x, tgs * 64, 64);
+diff --git a/src/mega/m1_opt.metal b/src/mega/m1_opt.metal
+index db7ef02..b8b87f3 100644
+--- a/src/mega/m1_opt.metal
++++ b/src/mega/m1_opt.metal
+@@ -6437,3 +6437,322 @@ kernel void mk_m1_hyper_up_mix_dspark_s4(
+         if (fn + 1u < rows) arena[p.y + ulong(p.row0 + fn + 1u) * p.ys + oc] = avg.y;
+     }
+ }
++
++// ============================================================================
++// [M1-tuned wave24_prefill] Wave 2-3 integration: the four lab-proven,
++// 0.00e+00-parity prefill winners. Each is dispatched only when `m1_tuned` and
++// its env toggle is not "0", so `NANO_PREFILL_GDN_OPT=0`,
++// `NANO_PREFILL_QSA_REGFILL=0`, `NANO_PREFILL_SWZ=0` (or `NANO_PREFILL_SMALL_2S=0`)
++// restores the stock kernel for an instant A/B.
++// ============================================================================
++
++// ---- GDN prefill G7c: 8-SIMD, 64 dv per TG (2 TGs per head), 24 rows per block, output
++// written straight to the arena from registers (no o_tg round trip through TG memory).
++// Requires p.m == 128 (exactly 2 dv tiles of 64) and 256 threads/TG.
++// Grid: p.heads * 2 * 256 threads. Works for any p.rows (the last block is a tail of
++// cnt = min(24, p.rows - r0)) and any p.row0. Bit-exact against
++// mk_m1_gdn_prefill_c8_8s_4dv: max_abs 0.00e+00 on `o` and on the final state (lab: 4.52 -> 3.65 ms, +18.9%).
++kernel void mk_m1_gdn_prefill_c24_8s_64dv_diro(device const uchar *a_log [[buffer(0)]], device const uchar *dt_bias [[buffer(1)]],
++    device float *arena [[buffer(2)]], device float *state [[buffer(3)]],
++    constant MK &p [[buffer(8)]], uint tgid [[threadgroup_position_in_grid]],
++    uint simd [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
++    constexpr uint TILES_DV = 2u, TGDV = 64u, DVPS = 8u, CNT = 24u, RPS = 3u;
++    const uint hv = tgid / TILES_DV;
++    const uint dv_base = (tgid % TILES_DV) * TGDV;
++    if (hv >= p.heads) return;
++    const uint dv0 = dv_base + simd * DVPS;
++    const uint hk = hv / (p.heads / p.kv_heads);
++    const uint key_dim = p.kv_heads * 128u;
++    const float a_exp = metal::precise::exp(mk_load(a_log, p.w, p.dtype, hv));
++    const float dt_b = mk_load(dt_bias, p.s, p.sdtype, hv);
++    const float scale_q = metal::rsqrt(128.0f);
++    device float4 *st_ptr0 = reinterpret_cast<device float4 *>(state + (ulong(hv) * p.m + dv0 + 0u) * 128u);
++    float4 s0 = st_ptr0[lane];
++    device float4 *st_ptr1 = reinterpret_cast<device float4 *>(state + (ulong(hv) * p.m + dv0 + 1u) * 128u);
++    float4 s1 = st_ptr1[lane];
++    device float4 *st_ptr2 = reinterpret_cast<device float4 *>(state + (ulong(hv) * p.m + dv0 + 2u) * 128u);
++    float4 s2 = st_ptr2[lane];
++    device float4 *st_ptr3 = reinterpret_cast<device float4 *>(state + (ulong(hv) * p.m + dv0 + 3u) * 128u);
++    float4 s3 = st_ptr3[lane];
++    device float4 *st_ptr4 = reinterpret_cast<device float4 *>(state + (ulong(hv) * p.m + dv0 + 4u) * 128u);
++    float4 s4 = st_ptr4[lane];
++    device float4 *st_ptr5 = reinterpret_cast<device float4 *>(state + (ulong(hv) * p.m + dv0 + 5u) * 128u);
++    float4 s5 = st_ptr5[lane];
++    device float4 *st_ptr6 = reinterpret_cast<device float4 *>(state + (ulong(hv) * p.m + dv0 + 6u) * 128u);
++    float4 s6 = st_ptr6[lane];
++    device float4 *st_ptr7 = reinterpret_cast<device float4 *>(state + (ulong(hv) * p.m + dv0 + 7u) * 128u);
++    float4 s7 = st_ptr7[lane];
++    alignas(16) threadgroup float q_tg[CNT][128];
++    alignas(16) threadgroup float k_tg[CNT][128];
++    alignas(16) threadgroup float vo_tg[CNT][TGDV];
++    threadgroup float g_tg[CNT], b_tg[CNT];
++    for (uint r0 = 0u; r0 < p.rows; r0 += CNT) {
++        const uint cnt = min(CNT, p.rows - r0);
++        for (uint rr = 0u; rr < RPS; ++rr) {
++            const uint r = simd * RPS + rr;
++            if (r < cnt) {
++                const uint row = p.row0 + r0 + r;
++                device const float *row_qkv = arena + p.x + ulong(row) * p.xs;
++                const float4 qq4 = reinterpret_cast<const device float4 *>(row_qkv + ulong(hk) * 128u)[lane];
++                const float4 kk4 = reinterpret_cast<const device float4 *>(row_qkv + key_dim + ulong(hk) * 128u)[lane];
++                const float q_inv = metal::rsqrt(simd_sum(dot(qq4, qq4)) + p.eps) * scale_q;
++                const float k_inv = metal::rsqrt(simd_sum(dot(kk4, kk4)) + p.eps);
++                reinterpret_cast<threadgroup float4 *>(q_tg[r])[lane] = qq4 * q_inv;
++                reinterpret_cast<threadgroup float4 *>(k_tg[r])[lane] = kk4 * k_inv;
++                for (uint c4 = lane; c4 < TGDV / 4u; c4 += 32u) reinterpret_cast<threadgroup float4 *>(vo_tg[r])[c4] = reinterpret_cast<const device float4 *>(row_qkv + 2u * key_dim + ulong(hv) * p.m + dv_base)[c4];
++                if (lane == 0u) {
++                    const float a_val = arena[p.y + ulong(row) * p.ys + hv];
++                    const float b_val = arena[p.z + ulong(row) * p.zs + hv];
++                    const float sp_in = a_val + dt_b;
++                    const float sp = sp_in > 20.0f ? sp_in : metal::precise::log(1.0f + metal::precise::exp(sp_in));
++                    g_tg[r] = metal::precise::exp(-a_exp * sp);
++                    b_tg[r] = mk_sigmoid(b_val);
++                }
++            }
++        }
++        threadgroup_barrier(mem_flags::mem_threadgroup);
++        for (uint u = 0u; u < cnt; ++u) {
++            const float4 qn4 = reinterpret_cast<const threadgroup float4 *>(q_tg[u])[lane];
++            const float4 kn4 = reinterpret_cast<const threadgroup float4 *>(k_tg[u])[lane];
++            const float g_val = g_tg[u], beta_val = b_tg[u];
++            s0 *= g_val; s1 *= g_val; s2 *= g_val; s3 *= g_val; s4 *= g_val; s5 *= g_val; s6 *= g_val; s7 *= g_val;
++            const float k0 = simd_sum(dot(s0, kn4)); const float k1 = simd_sum(dot(s1, kn4)); const float k2 = simd_sum(dot(s2, kn4)); const float k3 = simd_sum(dot(s3, kn4));
++            const float k4 = simd_sum(dot(s4, kn4)); const float k5 = simd_sum(dot(s5, kn4)); const float k6 = simd_sum(dot(s6, kn4)); const float k7 = simd_sum(dot(s7, kn4));
++            s0 = fma(kn4, (vo_tg[u][simd * DVPS + 0u] - k0) * beta_val, s0); s1 = fma(kn4, (vo_tg[u][simd * DVPS + 1u] - k1) * beta_val, s1);
++            s2 = fma(kn4, (vo_tg[u][simd * DVPS + 2u] - k2) * beta_val, s2); s3 = fma(kn4, (vo_tg[u][simd * DVPS + 3u] - k3) * beta_val, s3);
++            s4 = fma(kn4, (vo_tg[u][simd * DVPS + 4u] - k4) * beta_val, s4); s5 = fma(kn4, (vo_tg[u][simd * DVPS + 5u] - k5) * beta_val, s5);
++            s6 = fma(kn4, (vo_tg[u][simd * DVPS + 6u] - k6) * beta_val, s6); s7 = fma(kn4, (vo_tg[u][simd * DVPS + 7u] - k7) * beta_val, s7);
++            const float o0 = simd_sum(dot(s0, qn4)); const float o1 = simd_sum(dot(s1, qn4)); const float o2 = simd_sum(dot(s2, qn4)); const float o3 = simd_sum(dot(s3, qn4));
++            const float o4 = simd_sum(dot(s4, qn4)); const float o5 = simd_sum(dot(s5, qn4)); const float o6 = simd_sum(dot(s6, qn4)); const float o7 = simd_sum(dot(s7, qn4));
++            if (lane == 0u) {
++                device float *orow = arena + p.every + ulong(p.row0 + r0 + u) * p.pad_k + ulong(hv) * p.m + dv_base + simd * DVPS;
++                orow[0] = o0; orow[1] = o1; orow[2] = o2; orow[3] = o3;
++                orow[4] = o4; orow[5] = o5; orow[6] = o6; orow[7] = o7;
++            }
++        }
++        threadgroup_barrier(mem_flags::mem_threadgroup);
++    }
++    st_ptr0[lane] = s0; st_ptr1[lane] = s1; st_ptr2[lane] = s2; st_ptr3[lane] = s3;
++    st_ptr4[lane] = s4; st_ptr5[lane] = s5; st_ptr6[lane] = s6; st_ptr7[lane] = s7;
++}
++
++// ---- QSA sparse prefill: 4-SIMD (128 thr) zero-TG-staging register-fill MMA with Q^T
++// hoisted out of the key loop. Same buffers/params/grid (rows * kv_heads * 128, group 128)
++// as mk_qsa_attn_sparse_prefill_4s_mma and bit-identical to it (4 x 64 dims per SIMD, same
++// MMA accumulation order, same per-key order): lab max_abs 0.00e+00 on every shape tested,
++// including block tails (n_sel & 7 != 0), partial_len 0..3, n_sel < 8 and capacity ring wrap.
++// K/V go straight from device memory into the MMA fragments (no K/V TG staging, 2 barriers
++// per 32 keys instead of 34). S_tg 4,096 B + P_tg 1,024 B = 5.1 KB of threadgroup memory.
++kernel void mk_m1_qsa_attn_sparse_prefill_4s_regfill_hq(device float *arena [[buffer(0)]], device const float *qsa_q [[buffer(1)]],
++                                                  device const float *k_cache [[buffer(2)]], device const float *v_cache [[buffer(3)]],
++                                                  device const uint *qsa_sel [[buffer(4)]], constant MK &p [[buffer(8)]],
++                                                  uint tgid [[threadgroup_position_in_grid]], uint simd [[simdgroup_index_in_threadgroup]],
++                                                  uint lane [[thread_index_in_simdgroup]]) {
++    constexpr uint NK = 32u;
++    constexpr uint SL = NK * 8u;
++    alignas(16) threadgroup float S_tg[4u * SL];   // 4,096 B
++    alignas(16) threadgroup float P_tg[8u * NK];
++    threadgroup float alpha_tg[8u];
++
++    const uint kvh = tgid / p.rows;
++    const uint r = tgid % p.rows;
++    if (kvh >= p.kv_heads) return;
++
++    const uint row = p.row0 + r;
++    const uint position = p.pos + row;
++    const uint h0 = kvh * 8u;
++    const uint d0 = simd * 64u;
++
++    const uint n_complete = (position + 1u) / 4u;
++    const uint n_sel = min(p.m, n_complete);
++    const uint partial_start = n_complete * 4u;
++    const uint partial_len = position + 1u - partial_start;
++    const device uint *sel_row = qsa_sel + ulong(r) * p.m;
++
++    const uint qid = lane / 4u;
++    const uint sm = (qid & 4u) + (lane / 2u) % 4u;
++    const uint sn = (qid & 2u) * 2u + (lane % 2u) * 2u;
++    const float scale_log2 = p.scale * M_LOG2E_F;
++    const device float *qb = qsa_q + ulong(r) * (p.heads * 256u) + ulong(h0) * 256u + d0;
++
++    simdgroup_float8x8 Or[8], Qh[8];
++    MK_UNROLL
++    for (uint d = 0u; d < 8u; ++d) {
++        Or[d] = make_filled_simdgroup_matrix<float, 8, 8>(0.0f);
++        simdgroup_load(Qh[d], qb + d * 8u, 256u, ulong2(0, 0), true);
++        Qh[d].thread_elements()[0] *= scale_log2;
++        Qh[d].thread_elements()[1] *= scale_log2;
++    }
++    float m_reg[2] = {-INFINITY, -INFINITY};
++    float l_reg[2] = {0.0f, 0.0f};
++
++    const uint bi_rem = n_sel & ~7u;
++    const uint rem_blk = (n_sel - bi_rem) * 4u;
++    const uint rem_toks = rem_blk + partial_len;
++
++    uint bi = 0u;
++    for (;;) {
++        bool tail;
++        uint nk;
++        if (bi + 8u <= n_sel) { tail = false; nk = NK; }
++        else { if (rem_toks == 0u) break; tail = true; nk = rem_toks; }
++
++        uint gks[4];
++        MK_UNROLL
++        for (uint t = 0u; t < 4u; ++t) {
++            const uint u = t * 8u + sm;
++            uint gk;
++            if (!tail) gk = sel_row[bi + (u >> 2u)] * 4u + (u & 3u);
++            else if (u < nk) gk = (u < rem_blk) ? (sel_row[bi_rem + (u >> 2u)] * 4u + (u & 3u))
++                                               : (partial_start + (u - rem_blk));
++            else gk = 0u;
++            if (gk >= p.capacity) gk %= p.capacity;
++            gks[t] = gk;
++            simdgroup_float8x8 St = make_filled_simdgroup_matrix<float, 8, 8>(0.0f);
++            const device float *krow = k_cache + (ulong(gk) * p.kv_heads + kvh) * 256u + d0;
++            MK_UNROLL
++            for (uint d = 0u; d < 8u; ++d) {
++                simdgroup_float8x8 Km;
++                const float2 kv = *reinterpret_cast<const device float2 *>(krow + d * 8u + sn);
++                Km.thread_elements()[0] = kv.x;
++                Km.thread_elements()[1] = kv.y;
++                simdgroup_multiply_accumulate(St, Km, Qh[d], St);
++            }
++            simdgroup_store(St, S_tg + simd * SL + t * 64u, 8u);
++        }
++        threadgroup_barrier(mem_flags::mem_threadgroup);
++
++        MK_UNROLL
++        for (uint pass = 0u; pass < 2u; ++pass) {
++            const uint hr = simd + pass * 4u, c = lane;
++            float s = 0.0f;
++            MK_UNROLL
++            for (uint si = 0u; si < 4u; ++si) s += S_tg[si * SL + c * 8u + hr];
++            const bool valid = (!tail) || (c < nk);
++            s = valid ? s : -INFINITY;
++            const float rm = simd_max(s);
++            const float m_old = m_reg[pass];
++            const float m_new = fmax(m_old, rm);
++            const float pval = valid ? fast::exp2(s - m_new) : 0.0f;
++            P_tg[hr * NK + c] = pval;
++            const float ls = simd_sum(pval);
++            const float alpha = (m_old == -INFINITY) ? 0.0f : fast::exp2(m_old - m_new);
++            m_reg[pass] = m_new;
++            l_reg[pass] = l_reg[pass] * alpha + ls;
++            if (c == 0u) alpha_tg[hr] = alpha;
++        }
++        threadgroup_barrier(mem_flags::mem_threadgroup);
++
++        const float a0 = alpha_tg[sm];
++        if (a0 != 1.0f) {
++            MK_UNROLL
++            for (uint d = 0u; d < 8u; ++d) {
++                Or[d].thread_elements()[0] *= a0;
++                Or[d].thread_elements()[1] *= a0;
++            }
++        }
++
++        simdgroup_float8x8 Pt[4];
++        MK_UNROLL
++        for (uint t = 0u; t < 4u; ++t) simdgroup_load(Pt[t], P_tg + t * 8u, NK);
++        MK_UNROLL
++        for (uint t = 0u; t < 4u; ++t) {
++            const device float *vrow = v_cache + (ulong(gks[t]) * p.kv_heads + kvh) * 256u + d0;
++            MK_UNROLL
++            for (uint d = 0u; d < 8u; ++d) {
++                simdgroup_float8x8 Vm;
++                const float2 vv = *reinterpret_cast<const device float2 *>(vrow + d * 8u + sn);
++                Vm.thread_elements()[0] = vv.x;
++                Vm.thread_elements()[1] = vv.y;
++                simdgroup_multiply_accumulate(Or[d], Pt[t], Vm, Or[d]);
++            }
++        }
++        if (tail) break;
++        bi += 8u;
++    }
++
++    threadgroup_barrier(mem_flags::mem_threadgroup);
++    if (lane == 0u) {
++        alpha_tg[simd] = (l_reg[0] > 0.0f) ? (1.0f / l_reg[0]) : 0.0f;
++        alpha_tg[simd + 4u] = (l_reg[1] > 0.0f) ? (1.0f / l_reg[1]) : 0.0f;
++    }
++    threadgroup_barrier(mem_flags::mem_threadgroup);
++
++    const float inv0 = alpha_tg[sm];
++    threadgroup float *Ep = S_tg + simd * SL;
++    MK_UNROLL
++    for (uint h2 = 0u; h2 < 2u; ++h2) {
++        MK_UNROLL
++        for (uint d = 0u; d < 4u; ++d) {
++            const uint idx = h2 * 4u + d;
++            Or[idx].thread_elements()[0] *= inv0;
++            Or[idx].thread_elements()[1] *= inv0;
++            simdgroup_store(Or[idx], Ep + d * 8u, 32u);
++        }
++        threadgroup_barrier(mem_flags::mem_threadgroup);
++        const uint hr = lane >> 2u, c0 = (lane & 3u) * 8u;
++        const threadgroup float4 *o4 = reinterpret_cast<const threadgroup float4 *>(Ep + hr * 32u + c0);
++        const device float4 *gp4 = reinterpret_cast<const device float4 *>(arena + p.x + ulong(row) * p.xs + ulong(h0 + hr) * 512u + 256u + d0 + h2 * 32u + c0);
++        device float4 *op4 = reinterpret_cast<device float4 *>(arena + p.y + ulong(row) * p.ys + ulong(h0 + hr) * 256u + d0 + h2 * 32u + c0);
++        const float4 g0 = gp4[0], g1 = gp4[1];
++        op4[0] = o4[0] * float4(mk_sigmoid(g0.x), mk_sigmoid(g0.y), mk_sigmoid(g0.z), mk_sigmoid(g0.w));
++        op4[1] = o4[1] * float4(mk_sigmoid(g1.x), mk_sigmoid(g1.y), mk_sigmoid(g1.z), mk_sigmoid(g1.w));
++        if (h2 == 0u) threadgroup_barrier(mem_flags::mem_threadgroup);
++    }
++}
++
++// ---- Dense Q4 64x32 `2s` 2D super-tile swizzle (Wave 2 V2). The tile->TG map becomes
++// super-tile major: SWR row tiles x SWC col tiles per group, so consecutive TGs stay in one
++// strip of X instead of walking all n_tiles column tiles. The kernel core, the k order and
++// therefore the output are untouched (lab: max_abs 0.00e+00, +1.5% in_proj / +1.6% out_proj).
++// If the tile grid does not divide by (SWR, SWC) the map falls back to the stock row-major
++// order: every (row tile, col tile) is still visited exactly once by the same grid, and no
++// tile is ever out of bounds.
++template <uint BM, uint BN, uint SWR, uint SWC>
++inline uint2 mk_m1_q4_swz_tile(uint tgid, uint M, uint N) {
++    const uint n_tiles = (N + BN - 1u) / BN, m_tiles = (M + BM - 1u) / BM;
++    if (m_tiles % SWR == 0u && n_tiles % SWC == 0u) {
++        const uint gsz = SWR * SWC, sgc = n_tiles / SWC;
++        const uint g = tgid / gsz, rem = tgid % gsz;
++        const uint dr = (g / sgc) * SWR + rem / SWC, dc = (g % sgc) * SWC + rem % SWC;
++        return uint2(dc * BN, dr * BM);
++    }
++    return uint2((tgid % n_tiles) * BN, (tgid / n_tiles) * BM);
++}
++
++kernel void mk_m1_q4_g64_prefill_64x32_bk64_f16f32_al16_swz8x8(
++    device const uchar *wb [[buffer(0)]], device const uchar *sb [[buffer(1)]],
++    device const uchar *bb [[buffer(2)]], device float *arena [[buffer(3)]],
++    constant MK &p [[buffer(8)]], uint tgid [[threadgroup_position_in_grid]],
++    uint simd [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]],
++    uint lid [[thread_index_in_threadgroup]]) {
++    alignas(16) threadgroup float Ws[2u * 32u * 36u];
++    const uint2 yc = mk_m1_q4_swz_tile<64u, 32u, 8u, 8u>(tgid, p.rows, p.m);
++    mk_m1_q4_g64_prefill_64x32_bk64_f16f32_core(
++        wb, sb, bb,
++        arena + p.x + ulong(p.row0) * p.xs, p.xs,
++        arena + p.y + ulong(p.row0) * p.ys, p.ys,
++        p.w, p.s, p.b, p.rows, p.n, p.m, yc.y, yc.x, lid, simd, lane, Ws);
++}
++
++kernel void mk_m1_q4_g64_prefill_multi_64x32_bk64_f16f32_al16_swz8x8(
++    device const uchar *w [[buffer(0)]], device float *arena [[buffer(1)]],
++    constant MKX &mx [[buffer(8)]], uint tgid [[threadgroup_position_in_grid]],
++    uint simd [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]],
++    uint lid [[thread_index_in_threadgroup]]) {
++    alignas(16) threadgroup float Ws[2u * 32u * 36u];
++    const uint m_tiles = (mx.p.rows + 63u) / 64u;
++    uint t = tgid, k = 0u;
++    for (; k + 1u < mx.count; ++k) {
++        const uint nt = ((mx.mat[k].m + 31u) / 32u) * m_tiles;
++        if (t < nt) break;
++        t -= nt;
++    }
++    const uint N = mx.mat[k].m;
++    const uint2 yc = mk_m1_q4_swz_tile<64u, 32u, 8u, 8u>(t, mx.p.rows, N);
++    mk_m1_q4_g64_prefill_64x32_bk64_f16f32_core(
++        w, w, w,
++        arena + mx.p.x + ulong(mx.p.row0) * mx.p.xs, mx.p.xs,
++        arena + mx.mat[k].y + ulong(mx.p.row0) * mx.mat[k].ys, mx.mat[k].ys,
++        mx.mat[k].w, mx.mat[k].s, mx.mat[k].b, mx.p.rows, mx.p.n, N, yc.y, yc.x, lid, simd, lane, Ws);
++}
+diff --git a/src/mega/main.zig b/src/mega/main.zig
+index 945826b..898d7ec 100644
+--- a/src/mega/main.zig
++++ b/src/mega/main.zig
+@@ -30,6 +30,7 @@ const usage =
+     \\  nano mlx-op linear --m M --k K --n N --group G --weights W --x X --out Y  (src/mega/mlxop.zig)
+     \\  nano bench CHECKPOINT --prompt-tokens N [--decode-tokens 256] [--repeats 3] [--bench-tokens F]
+     \\        [--decode-mode teacher-forced|greedy | --bench-greedy 1] [--profile-decode 1]
++    \\        [--profile-prefill 1]
+     \\        (uses the model's tuned preset; pass --knobs reference for the unoptimized reference)
+     \\  nano attnbench [REPEATS] [KEYS...] [rows=N]  (Inkling relative attention on synthetic K/V)
+     \\Common: --context N (default 4096), --knobs PRESET|FILE.json (presets: reference, inkling, exact,
+@@ -220,6 +221,8 @@ fn runMain(init: std.process.Init) !void {
+             bench_input.greedy = std.mem.eql(u8, value, "1");
+         } else if (std.mem.eql(u8, flag, "--profile-decode")) {
+             bench_input.profile_decode = std.mem.eql(u8, value, "1");
++        } else if (std.mem.eql(u8, flag, "--profile-prefill")) {
++            bench_input.profile_prefill = std.mem.eql(u8, value, "1");
+         } else if (std.mem.eql(u8, flag, "--decode-detail")) {
+             bench_input.decode_detail = std.mem.eql(u8, value, "1"); // decode climb 2
+         } else if (std.mem.eql(u8, flag, "--repeats")) {
+diff --git a/src/metal.m b/src/metal.m
+index 5a63aac..ecc4ec8 100644
+--- a/src/metal.m
++++ b/src/metal.m
+@@ -879,6 +879,21 @@ int fm_profile_begin(void *opaque) {
+         return profile_open(c);
+     }
+ }
++int fm_finish(void *opaque); /* defined below; fm_profile_end drains through it */
++// Close a profiled range: drain the open command buffer, print the single
++// FLINT_PROFILE JSON line, then free the profiler state. A no-op when no profile
++// is open, so an aborted range cannot report twice or double-free.
++int fm_profile_end(void *opaque) {
++    FMContext *c = opaque;
++    @autoreleasepool {
++        if (!c->profile) return 1;
++        fm_finish(c);
++        profile_report(c);
++        profile_destroy(c->profile);
++        c->profile = NULL;
++        return 1;
++    }
++}
+ int fm_finish(void *opaque) {
+     FMContext *c = opaque;
+     @autoreleasepool {
+diff --git a/src/metal.zig b/src/metal.zig
+index a23e2a7..126ce1a 100644
+--- a/src/metal.zig
++++ b/src/metal.zig
+@@ -30,6 +30,7 @@ extern fn fm_finish(*anyopaque) c_int;
+ extern fn fm_d2_flush_async(*anyopaque) c_int;
+ extern fn fm_d2_finish_split(*anyopaque, c_int, usize, ?*f64, ?*f64) c_int;
+ extern fn fm_profile_begin(*anyopaque) c_int;
++extern fn fm_profile_end(*anyopaque) c_int;
+ extern fn fm_alloc(*anyopaque, usize) ?*anyopaque;
+ extern fn fm_alloc_private(*anyopaque, usize) ?*anyopaque;
+ extern fn fm_wrap(*anyopaque, *anyopaque, usize) ?*anyopaque;
+@@ -229,6 +230,10 @@ pub const Context = struct {
+     pub fn beginProfile(self: Context) !void {
+         if (fm_profile_begin(self.handle) == 0) return failure();
+     }
++    /// Close the range opened by `beginProfile`: prints one FLINT_PROFILE JSON line.
++    pub fn endProfile(self: Context) !void {
++        if (fm_profile_end(self.handle) == 0) return failure();
++    }
+     pub fn finish(self: Context) !void {
+         if (fm_finish(self.handle) == 0) return failure();
+     }
