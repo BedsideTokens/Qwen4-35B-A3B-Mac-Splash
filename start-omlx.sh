@@ -1,5 +1,5 @@
 #!/bin/bash
-# Qwen4-35B-A3B (oQ3e/oQ4e/oQ6e + Lightning MTP) via oMLX (>= 0.8.5) on Apple Silicon M1/M2 (>= 24 GB, macOS 15+).
+# Qwen4-35B-A3B (oQ3h/oQ4h/oQ4e/oQ6e + DFlash2 or Lightning MTP) via oMLX (>= 0.8.7) on Apple Silicon M1/M2 (>= 24 GB, macOS 15+).
 # Usage: ./start-omlx.sh [start|stop|restart|status]
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -29,11 +29,11 @@ check_platform() {
   mem_bytes="$(sysctl -n hw.memsize 2>/dev/null || echo 0)"
   mem_gb=$(( mem_bytes / 1073741824 ))
   if (( mem_gb > 0 && mem_gb < 24 )); then
-    echo "ERROR: Detected ${mem_gb} GB unified memory. Qwen4-35B-A3B on oMLX requires at least 24 GB (oQ3e-mtp + SSD PLE offload = 16.8 GiB weights)." >&2
+    echo "ERROR: Detected ${mem_gb} GB unified memory. Qwen4-35B-A3B on oMLX requires at least 24 GB (oQ3h-mtp / oQ3e-mtp + SSD PLE offload = ~16.9 GiB weights)." >&2
     return 1
   fi
   if [ ! -x "$OMLX" ]; then
-    echo "ERROR: omlx binary not found at $OMLX. Install oMLX >= 0.8.5 first (DMG or Homebrew)." >&2
+    echo "ERROR: omlx binary not found at $OMLX. Install oMLX >= 0.8.7 first (DMG or Homebrew)." >&2
     return 1
   fi
 }

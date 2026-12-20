@@ -1,6 +1,7 @@
 #!/bin/bash
-# Start / stop Qwen4-35B-A3B (uniform Q4_g64) + RadixArk DFlash2 via nanoattention on Apple M1 / M2 Macs (64 GB+ RAM).
-# Pure FP32 KV/GDN, async .nkv/.df2 cartridge cache, and optional 4-kernel M1 Max prefill patch toggles.
+# Start / stop Qwen4-35B-A3B (uniform Q4_g64) + RadixArk DFlash2 via nanoattention (>= v0.3.90) on Apple M1 / M2 Macs (64 GB+ RAM).
+# Pure FP32 KV/GDN, async .nkv/.df2 cartridge cache, Firelang NEON CPU kernels (set NANO_USE_FIRE=0 for Zig fallback),
+# and optional 4-kernel M1 Max prefill patch toggles.
 # Usage: ./start-nanoattention.sh [start|stop|restart|status|test]
 set -u
 

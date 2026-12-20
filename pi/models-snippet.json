@@ -6,7 +6,7 @@
     "models": [
       {
         "id": "Qwen4-35B-A3B-oQ4e-mtp",
-        "name": "Qwen4-35B-A3B oQ4e + Lightning MTP (oMLX 0.8.5 :8014)",
+        "name": "Qwen4-35B-A3B oQ4e + DFlash2 / MTP (oMLX 0.8.7 :8014)",
         "reasoning": true,
         "input": ["text", "image"],
         "contextWindow": 262144,
