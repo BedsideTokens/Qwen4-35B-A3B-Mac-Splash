@@ -7,7 +7,7 @@ If a user points you to this repository and asks you to install or run **Qwen4-3
 >
 > | Detected Mac | Branch to Use | Stack & Checkpoint | Status |
 > |---|---|---|---|
-> | **Apple M3 / M4 / M5 / M6** + **macOS ≥ 26.4** | **`main`** *(this branch)* | Splash `>= 1.8.0` + `unsloth/Qwen4-35B-A3B-MLX-4bit` + `incoai/Qwen4-35B-A3B-DFlash2` + resident PLE (96–128 GB) + `--strict-thinking` | **Verified on M4 Max 128 GB** |
+> | **Apple M3 / M4 / M5 / M6** + **macOS ≥ 26.4** | **`main`** *(this branch)* | Splash `>= 1.9.0` + `unsloth/Qwen4-35B-A3B-MLX-4bit` + `incoai/Qwen4-35B-A3B-DFlash2` + resident PLE (96–128 GB) + `--strict-thinking on` | **Verified on M4 Max 128 GB** |
 > | **Apple M1 / M2** *(any variant, ≥ 24 GB)* **or macOS 15.0 – 26.3** | **`m1-m2`** (`git checkout m1-m2`) | **`nanoattention v0.3.86` (+ M1 Max prefill patch) + DFlash2** (64 GB+) or **`oMLX >= 0.8.5` + `oQ*-mtp` + Lightning MTP + SSD PLE offload** (24–48 GB / DMG) | **Verified on M1 Max 64 GB** |
 >
 > **Stop immediately on M1/M2 or macOS < 26.4** if staying on `main` — Splash does not support M1/M2. Switch to `m1-m2` (`git checkout m1-m2`) and follow `m1-m2`'s `AGENTS.md`.
@@ -17,35 +17,37 @@ If a user points you to this repository and asks you to install or run **Qwen4-3
 Run these read-only checks before installing or downloading anything:
 
 ```bash
-uname -m                          # must be arm64 (Apple Silicon)
+uname -m                           # must be arm64 (Apple Silicon)
 sysctl -n machdep.cpu.brand_string # MUST be Apple M3 or newer (M1 / M2 are NOT supported!)
-sw_vers -productVersion           # must be >= 26.4 (required by Splash)
-sysctl -n hw.memsize              # unified memory in bytes
-df -h "$HOME"                     # need >= 45 GB free for MLX 4-bit + DFlash2 + cache
-lsof -nP -iTCP:8012 -sTCP:LISTEN  # check if default port 8012 is free
+sw_vers -productVersion            # must be >= 26.4 (required by Splash)
+sysctl -n hw.memsize               # unified memory in bytes
+df -h "$HOME"                      # need >= 45 GB free for MLX 4-bit + DFlash2 + cache
+lsof -nP -iTCP:8012 -sTCP:LISTEN   # check if default port 8012 is free
 ```
 
 ### Choose the Checkpoint Based on Unified Memory
 
 | Unified Memory | Recommended Command / Model | Notes |
 |---|---|---|
-| **96–128 GB** *(tested on 128 GB M4 Max)* | `unsloth/Qwen4-35B-A3B-MLX-4bit` (~33 GiB, text + vision) + `incoai/Qwen4-35B-A3B-DFlash2` (0.79 GiB) | `start-splash.sh` automatically sets `--ple-memory off --expert-memory off --kv-format int8 --state-format fp32 --max-memory 88G` (35.2 GiB fixed, ~5.07M KV slots, zero SSD PLE reads, ~40 GiB headroom for macOS/apps) |
+| **96–128 GB** *(tested on 128 GB M4 Max)* | `unsloth/Qwen4-35B-A3B-MLX-4bit` (~33 GiB, text + vision) + `incoai/Qwen4-35B-A3B-DFlash2` (0.79 GiB) | `start-splash.sh` automatically sets `--ple-memory off --expert-memory off --kv-format int8 --state-format fp32 --max-memory 88G` (zero SSD PLE reads, ~40 GiB headroom for macOS/apps) |
 | **32–64 GB** *(untested directly)* | Same MLX 4-bit + `incoai/Qwen4-35B-A3B-DFlash2` (or `mlx-community/Qwen4-35B-A3B-4bit`) | `start-splash.sh` keeps `--ple-memory auto --expert-memory auto` (streams the ~10.7 GiB PLE table from SSD); optionally add `--ple-file-cache on` or `--kv-format nvfp4` on 48–64 GB |
-| **24 GB** *(untested directly)* | Same MLX 4-bit (with Splash SSD PLE/expert streaming) or `splash serve --model unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M` / `:UD-IQ2_M` / `ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF` | Smaller GGUF + `--kv-format nvfp4` leaves more headroom for long-context KV cache |
+| **16–24 GB** *(untested directly)* | `splash serve --model unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M` / `:UD-IQ2_M` / `Jundot/Qwen4-35B-A3B-oQ3h-mtp` | Smaller GGUF / `oQh v2` + `--kv-format nvfp4` + SSD PLE/expert streaming keeps 1M context viable |
 
-If the CPU is not `arm64`, if `machdep.cpu.brand_string` reports **Apple M1 or M2** (any variant — base/Pro/Max/Ultra), or if `sw_vers` is below **macOS 26.4**, **stop immediately**, inform the user that Splash requires **Apple M3 or newer** on **macOS 26.4+**, and switch to the **`m1-m2` branch** (`nanoattention + DFlash2` on 64 GB+, `oMLX + Lightning MTP` on 24–48 GB).
+If the CPU is not `arm64`, if `machdep.cpu.brand_string` reports **Apple M1 or M2** (any variant — base/Pro/Max/Ultra), or if `sw_vers` is below **macOS 26.4**, **stop immediately**, inform the user that Splash requires **Apple M3 or newer** on **macOS 26.4+**, and switch to the **`m1-m2` branch**.
 
-## 2. Install or Upgrade Splash (>= 1.8.0)
+## 2. Install or Upgrade Splash (`>= 1.9.0`)
 
 ```bash
 if ! command -v splash >/dev/null 2>&1; then
   brew tap incoai/tap
   brew install splash
 else
-  brew update && brew upgrade splash
+  HOMEBREW_NO_INSTALL_CLEANUP=1 brew update && HOMEBREW_NO_INSTALL_CLEANUP=1 brew upgrade splash
 fi
-splash --version   # verify >= 1.8.0
+splash --version   # verify >= 1.9.0
 ```
+
+> Using `HOMEBREW_NO_INSTALL_CLEANUP=1` avoids removing an older Splash cellar while other local Splash servers are still running on other ports.
 
 Do **not** kill other running Splash or oMLX instances on other ports (e.g., `:8000`, `:8002`, `:8010`). If `:8012` is already in use, pick another free port via `QWEN4_PORT=<port>`.
 
@@ -67,6 +69,13 @@ curl -sf http://127.0.0.1:${QWEN4_PORT:-8012}/ready
 curl -sf http://127.0.0.1:${QWEN4_PORT:-8012}/v1/models
 ```
 
+Optional Splash `1.9.0` overrides in `start-splash.sh`:
+- `QWEN4_STRICT_THINKING=on|auto|off` (default `on`)
+- `QWEN4_MAX_CONCURRENT=16` (up to `64`; Splash default `4`)
+- `QWEN4_DECODE_GAP=500` (prompt step time in ms for concurrent decode smoothness)
+- `QWEN4_GPU_SHARE=75` (Energy Mode 50–100% for quieter fans)
+- `QWEN4_LORA=/path/to/peft-adapter` (runtime PEFT LoRA adapter)
+
 Run a quick live completion test to confirm DFlash2 drafting and reasoning work:
 
 ```bash
@@ -82,23 +91,12 @@ curl -sf http://127.0.0.1:${QWEN4_PORT:-8012}/v1/chat/completions \
 
 ## 5. Wire into `pi` (Optional — Ask or Backup First)
 
-Always back up `~/.pi/agent/models.json` and `~/.pi/agent/settings.json` before editing:
+Always back up `~/.pi/agent/models.json` before editing, then merge `pi/models-snippet.json` under `"providers"`:
+- Keep `"baseUrl": "http://127.0.0.1:8012/v1"` (loopback only — do **not** bind `0.0.0.0` unless the user explicitly asks).
+- Do not overwrite other existing providers in `models.json`.
 
-```bash
-cp ~/.pi/agent/models.json ~/.pi/agent/models.json.bak-pre-qwen4
-cp ~/.pi/agent/settings.json ~/.pi/agent/settings.json.bak-pre-qwen4
-```
+## 6. Rules & Guardrails
 
-- Merge the `"qwen4"` object from [`pi/models-snippet.json`](pi/models-snippet.json) under `"providers"` in `~/.pi/agent/models.json` (preserving all existing providers!).
-- Update `"baseUrl"` if you used a non-default `QWEN4_PORT`.
-- Keep `"thinkingFormat": "openai"` and `"thinkingLevelMap"` mapping strictly to `none | low | high | xhigh` (Qwen4 rejects `medium` / `minimal` as raw efforts).
-- Optionally set `"defaultProvider": "qwen4"` and `"defaultModel": "Qwen4-35B-A3B-MLX-DFlash2"` in `~/.pi/agent/settings.json`.
-- Verify end-to-end with `pi --no-session -p "Reply with exactly: PI_OK" < /dev/null`.
-
-## 6. Benchmark (Optional)
-
-```bash
-python3 bench/bench_qwen4.py
-```
-
-Writes JSON results to `results/bench-mac-splash-dflash2.json`.
+- **Never expose the server on `0.0.0.0`** without explicit user approval and `--api-key`.
+- **Never commit personal paths, private IPs, SSH hostnames, API keys, or credentials.**
+- **Never add AI co-author trailers or attribution to git commits.**
